@@ -22,6 +22,7 @@ def cli(**kwargs: Any) -> None:
     # construct app
     kwargs.setdefault('rich_markup_mode', None)
     kwargs.setdefault('pretty_exceptions_enable', False)
+    kwargs.setdefault('no_args_is_help', True)
     app = typer.Typer(name='fractal', **kwargs)
     # version callback
     cmd.version(app)
