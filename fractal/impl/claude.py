@@ -719,7 +719,7 @@ class ClaudeAgent(Agent):
         return None
 
     def _transcript(self: ClaudeAgent, session: str) -> Optional[pathlib.Path]:
-        """Expected transcript path under the user's claude config home.
+        """Return the expected transcript path under the user's claude config home.
 
         Returned even while absent, so a poller can wait for the file to
         appear.
@@ -735,7 +735,7 @@ class ClaudeAgent(Agent):
         self: ClaudeAgent,
         session: str,
     ) -> Optional[pathlib.Path]:
-        """Config-home-wide glob for a transcript off the expected slug."""
+        """Glob the config home for a transcript off the expected slug."""
         # the slug rule is claude's own contract -- cover drift with a
         # config-home-wide glob (the base gates it on the id being recorded
         # for THIS node: an ungated glob would serve any session of the OS

@@ -20,6 +20,7 @@ import fractal.util
 from fractal.constants import CONFIG_FILE, FRACTAL_FOLDER, WORKTREES_FOLDER
 from fractal.typing import PathLike
 
+from .agent import command_base, resolve, supported
 from .config import KEYS
 from .render import render_seed, rooted_references
 
@@ -779,7 +780,6 @@ def vet(bundle: pathlib.Path) -> None:
             ``skills/`` file is no record the commit stores.
 
     """
-    from .agent import supported
     from .commit import _RECORD_SUFFIXES, _is_committable
 
     # surface names are exact: a case-variant folder (Steps/) deploys
@@ -920,7 +920,6 @@ def vet_steps(
             duration, agent, provider, or detached-mode combination.
 
     """
-    from .agent import command_base, resolve
     from .loop import Step, _parse_duration
 
     for entry in sorted((bundle / 'steps').glob('*.md')):
