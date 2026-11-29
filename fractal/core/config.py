@@ -442,7 +442,7 @@ class Config:
         # only when the mapping names the agent (a partial one may not) and
         # the node knows its tree, whose registry resolves the agent (init's
         # bootstrap writes precede the root key, and Node.init validated the
-        # same values first)
+        # same values on the parent first)
         agent = config.get('agent')
         cap_keys = ('max_cost', 'max_iter_cost', 'max_step_cost')
         capped = any(config.get(key) is not None for key in cap_keys)

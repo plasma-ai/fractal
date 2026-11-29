@@ -1845,7 +1845,10 @@ class Node:
                 'sync': sync,
                 'detached': detached,
             }
-            self.config.validate(config_values)
+            # checked on the parent, whose tree resolves the agent for the
+            # cost-cap rule -- this node sits at the git root, which may be on
+            # a branch that is no node and so knows no tree
+            parent.config.validate(config_values)
             # rendered overrides validate after preset and inheritance resolve,
             # before any worktree or live seed can be written
             if template_bundle is not None:

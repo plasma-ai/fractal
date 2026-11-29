@@ -777,8 +777,9 @@ def test_cost_caps_refuse_an_agent_that_records_no_cost(
 
     muse records no dollar spend, so a cap on it could never trip, and a
     capped parent requires every child to carry one: a capped init, a
-    spawn under a capped parent, a retune, and a launch over a cap armed by
-    hand all refuse before anything changes.
+    spawn under a capped parent, a retune, a launch over a cap armed by
+    hand, and a capped spawn from a node while the main checkout sits on a
+    branch that is no node all refuse before anything changes.
     """
     Node(git_repo).init(agent='muse', user=True)
     worktrees = git_repo / '.worktrees'
@@ -804,3 +805,12 @@ def test_cost_caps_refuse_an_agent_that_records_no_cost(
     svc.config.set('max_cost', 5.0)
     with pytest.raises(ValueError, match='muse records no dollar cost'):
         svc.start()
+    # nor does a muse child a node spawns, while the main checkout sits on
+    # a branch that is no node (the git-root node knows no tree)
+    Node(git_repo).init(name='uncapped', agent='claude')
+    uncapped_dir = worktrees / 'main.uncapped' / '.fractal' / 'main.uncapped'
+    _git(git_repo, 'checkout', '-b', 'feature')
+    monkeypatch.setenv('_NODE', f'{uncapped_dir}')
+    with pytest.raises(ValueError, match='muse records no dollar cost'):
+        Node(git_repo).init(name='kid', agent='muse', max_cost=5.0)
+    assert not (worktrees / 'main.uncapped.kid').exists()
