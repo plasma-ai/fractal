@@ -533,15 +533,13 @@ See `pyproject.toml` for formatter/linter config.
 
 Event hooks follow a uniform shape: every hook is `on_<event>` with a
 `logging_level: int = logging.<LEVEL>` signature default, on `Agent`
-(`core/agent.py`) and `Loop` (`core/loop.py`). When running the audit (the
-`logging_level: int = logging\.` grep count must equal the `def on_` count),
-scope both greps to `fractal/core/` — `tui/` defines Textual message handlers
-(`on_mount`, `on_key`, ...) that match `def on_` but are framework callbacks,
-not event hooks.
+(`core/agent.py`) and `Loop` (`core/loop.py`). `tui/` defines Textual message
+handlers (`on_mount`, `on_key`, ...) that also start with `on_`: they are
+framework callbacks, not event hooks.
 
-Events here name their emitter `source`, not the `resource` of the org pattern:
-`Event.__init__` takes `source`, and every hook passes `source=self`. Keep
-`source=` for a new event, so the set stays uniform.
+Events record their emitter as `source`: `Event.__init__` takes `source`, and
+every hook passes `source=self`. Keep `source=` for a new event, so the set
+stays uniform.
 
 ### Shell Scripts (`_scripts/`, `_node/scripts/`)
 
