@@ -960,9 +960,10 @@ def vet_steps(
             if route is None and backend.providers:
                 route = provider
             if route is not None and route not in backend.providers:
-                supported = ', '.join(backend.providers) or 'none'
+                supported_providers = ', '.join(backend.providers) or 'none'
                 raise ValueError(
-                    f'Unsupported provider: {route!r} (supported: {supported})'
+                    f'Unsupported provider: {route!r}'
+                    f' (supported: {supported_providers})'
                 )
         except ValueError as e:
             raise ValueError(f'Template step steps/{entry.name}: {e}') from e
