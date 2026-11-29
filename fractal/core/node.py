@@ -48,6 +48,7 @@ from fractal.constants import (
 from fractal.typing import PathLike
 
 from . import commit, render, worktree
+from .agent import command_base, resolve
 from .config import (
     DEFAULT_RESERVE_FRACTION,
     RESERVE_PRECISION,
@@ -1283,7 +1284,6 @@ class Node:
             Script output.
 
         """
-        from .agent import command_base, resolve
         from .loop import _STEP_PREFIX
         from .template import (
             _UNRESOLVED_REF,
@@ -2138,8 +2138,6 @@ class Node:
             Confirmation message.
 
         """
-        from .agent import command_base, resolve
-
         # alias branch
         branch = self.branch
         # a detached checkout (a tag clone, CI, mid-bisect) resolves to the
@@ -2672,8 +2670,6 @@ class Node:
                 no agent, or names one no backend is registered for.
 
         """
-        from .agent import command_base, resolve
-
         self.config.validate()
         # the loop reads this node's own config key, never the ancestor walk
         # -- the steering path can typo or drop it, and the loop's registry
@@ -6822,8 +6818,6 @@ class Node:
                 the base command has no registered backend.
 
         """
-        from .agent import command_base, resolve
-
         # resolve the command, refusing an agentless node
         command = command or self.agent_effective()
         if command is None:
