@@ -228,7 +228,7 @@ class GrokAgent(Agent):
         return None
 
     def _transcript(self: GrokAgent, session: str) -> Optional[pathlib.Path]:
-        """Expected events log under the node's own grok home.
+        """Return the expected events log under the node's own grok home.
 
         Grok keys sessions by the url-encoded absolute working directory
         (``sessions/<encoded-cwd>/<session>/events.jsonl``); returned even

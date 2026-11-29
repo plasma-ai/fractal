@@ -503,7 +503,7 @@ class CodexAgent(Agent):
         return None
 
     def _transcript(self: CodexAgent, session: str) -> Optional[pathlib.Path]:
-        """Newest dated rollout under the node's own codex home."""
+        """Return the newest dated rollout under the node's own codex home."""
         # codex rollouts nest by date under the node's own codex home
         sessions_dir = self.config_dir / 'sessions'
         found = sorted(sessions_dir.glob(f'*/*/*/rollout-*-{session}.jsonl'))

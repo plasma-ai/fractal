@@ -452,6 +452,14 @@ from the git repo root.
 
 See `pyproject.toml` for formatter/linter config.
 
+A compound condition leaves its comparisons bare (`if a in ids and b in ids:`),
+departing from the org's code conventions, which parenthesize each comparison,
+because Python already binds each comparison before `and` and `or` and the bare
+form is the codebase's throughout. A test whose two variants differ by one flag
+parametrizes over that bool with descriptive ids, departing from the org's code
+conventions, which name the cases, because two named states toggled by one flag
+read as clearly either way and the flag often passes straight into the setup.
+
 ### CLI Commands (`cli/cmd/`)
 
 - One module per sub-app; module name matches the sub-app name
