@@ -177,7 +177,7 @@ class OmpAgent(Agent):
         )
 
     def _transcript(self: OmpAgent, session: str) -> Optional[pathlib.Path]:
-        """Newest session log under the node's own omp home.
+        """Return the newest session log under the node's own omp home.
 
         omp writes one JSONL file per session, nested under a
         ``sessions/`` directory omp derives from the working directory

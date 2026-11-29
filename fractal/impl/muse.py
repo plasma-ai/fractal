@@ -216,7 +216,7 @@ class MuseAgent(Agent):
         )
 
     def _transcript(self: MuseAgent, session: str) -> Optional[pathlib.Path]:
-        """No expected path: muse shards its session logs by date.
+        """Return ``None``: muse shards its session logs by date.
 
         The log lands at ``sessions/<y>/<m>/<d>/<session>/session.jsonl``
         under muse's data home, and the date folders are unknowable up
@@ -228,7 +228,7 @@ class MuseAgent(Agent):
         self: MuseAgent,
         session: str,
     ) -> Optional[pathlib.Path]:
-        """Data-home-wide glob for the session log."""
+        """Glob muse's data home for the session log."""
         # the data home is the user's own, shared with interactive sessions
         # (the base gates this glob on the id being recorded for THIS node)
         data_home = os.environ.get('XDG_DATA_HOME')
