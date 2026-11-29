@@ -25,7 +25,7 @@ import pytest
 from fractal.cli.utils import StreamRenderer
 from fractal.core.node import Node
 from fractal.impl.muse import MuseAgent, MuseParser
-from tests.test_core.streams import muse_subagent
+from tests.streams import muse_subagent
 
 __all__ = [
     'test_capability_flags_report_provider_facts_muse',

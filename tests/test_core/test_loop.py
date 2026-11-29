@@ -62,11 +62,11 @@ from tests._helpers import (
     _past_timestamp,
     _stub_run_script,
 )
-from tests.test_impl.rollouts import spawning_thread
+from tests.rollouts import spawning_thread
+from tests.streams import claude_background_wait
 
 from ._agents import SampleAgent
 from .conftest import _record_step_cost, _spawn_parent_child
-from .streams import claude_background_wait
 
 __all__ = [
     'test_step_load_parses_strict_flat_scalar_frontmatter',

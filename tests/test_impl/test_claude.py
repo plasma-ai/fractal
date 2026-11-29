@@ -29,7 +29,7 @@ from fractal.core.event import Event
 from fractal.core.node import Node
 from fractal.impl import claude
 from fractal.impl.claude import ClaudeAgent, ClaudeParser, _RoutedClaudeParser
-from tests.test_core.streams import claude_background_wait
+from tests.streams import claude_background_wait
 
 from .transcripts import sub_agent_launch
 

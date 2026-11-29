@@ -48,8 +48,7 @@ from fractal.exceptions import AgentStreamError
 from fractal.impl import codex
 from fractal.impl.codex import CodexAgent, CodexParser
 from tests._helpers import _alive, _kill_tagged
-
-from .rollouts import resumed_thread, spawned_thread, spawning_thread
+from tests.rollouts import resumed_thread, spawned_thread, spawning_thread
 
 __all__ = [
     'test_capability_flags_report_provider_facts_codex',
