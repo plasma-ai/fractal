@@ -95,13 +95,13 @@ def test_capability_flags_report_provider_facts_muse(node_with_db: Node) -> None
     backend = MuseAgent(node_with_db, 'muse')
     assert backend.name == 'muse'
     assert backend.config_file == ''
-    assert not backend.can_fork
-    assert not backend.mints_session
-    assert not backend.needs_pricing
-    assert not backend.wants_pricing
-    assert not backend.records_cost
+    assert backend.can_fork is False
+    assert backend.mints_session is False
+    assert backend.needs_pricing is False
+    assert backend.wants_pricing is False
+    assert backend.records_cost is False
     assert backend.cost_scope == 'call'
-    assert not backend.enforces_budget
+    assert backend.enforces_budget is False
     # muse reports tokens, never a dollar figure, so no spend is recordable
     # with or without a model
     assert not backend.tracks_cost()
@@ -151,7 +151,7 @@ def test_parser_maps_the_stream_protocol_muse() -> None:
     assert (text_a.text, text_b.text) == ('probe-', 'ok')
     assert tool.tool == 'bash'
     # the terminal close is authoritative and carries no USD figure
-    assert result.final
+    assert result.final is True
     assert result.cost is None
     assert result.duration is not None
     assert parser.model == _MODEL
@@ -265,7 +265,7 @@ def test_parser_closes_on_the_terminal_outcome_muse(
     events = parser.feed(json.dumps(frame))
     close = events[-1]
     assert close.kind == 'result'
-    assert close.final
+    assert close.final is True
     assert close.cost is None
     assert close.failed is (error is not None)
     assert parser.errors == ([] if error is None else [error])
@@ -384,7 +384,7 @@ def test_stream_replays_a_captured_subagent_run_muse(node_with_db: Node) -> None
         'subagent_wait',
     ]
     result = backend.stream(capture, step_id=step_id)
-    assert result.final
+    assert result.final is True
     assert result.cost is None
     assert result.models == ('muse-spark-1.3',)
     row = node.db.read('steps', where={'step_id': step_id})[0]

@@ -200,11 +200,11 @@ def test_capability_flags_report_provider_facts_claude(node_with_db: Node) -> No
     backend = ClaudeAgent(node_with_db, 'claude')
     assert backend.name == 'claude'
     assert backend.config_file == 'settings.json'
-    assert backend.can_fork
-    assert not backend.mints_session
-    assert not backend.needs_pricing
+    assert backend.can_fork is True
+    assert backend.mints_session is False
+    assert backend.needs_pricing is False
     assert backend.cost_scope == 'call'
-    assert backend.enforces_budget
+    assert backend.enforces_budget is True
     # a cost-reporting agent tracks spend with or without a priced model
     assert backend.tracks_cost()
     assert backend.tracks_cost('mystery')
@@ -284,14 +284,14 @@ def test_parser_maps_the_stream_protocol_claude() -> None:
     assert opened.text == '\n'
     assert [delta.text for delta in deltas] == ['Hel', 'lo']
     assert tool_result.message == 'file contents here'
-    assert not tool_result.failed
+    assert tool_result.failed is False
     # the summary closes clean with claude's own authoritative figures
     assert result.turns == 2
     assert result.duration == pytest.approx(1.5)
     assert result.cost == pytest.approx(0.0432)
-    assert result.final
-    assert not result.failed
-    assert not result.budget_stopped
+    assert result.final is True
+    assert result.failed is False
+    assert result.budget_stopped is False
     assert parser.cost == pytest.approx(0.0432)
 
 
@@ -402,7 +402,7 @@ def test_parser_error_result() -> None:
     }
     (event,) = _feed(parser, json.dumps(frame))
     assert event.kind == 'result'
-    assert event.failed
+    assert event.failed is True
     assert event.message == 'boom'
     assert event.duration == pytest.approx(0.1)
     # claude reports failures via its exit code -- the drained stream itself
@@ -579,7 +579,7 @@ def test_parser_reports_a_thinking_cap_only_for_a_thinking_only_reply(
     # the give-up tail closes as a failed result carrying claude's message
     result = events[-1]
     assert result.kind == 'result'
-    assert result.failed
+    assert result.failed is True
     assert 'output token maximum' in (result.message or '')
 
 
@@ -879,9 +879,9 @@ def test_parser_result_overwrites_the_accumulated_estimate(
     ]
     events = [event for line in _lines(frames) for event in _feed(parser, line)]
     assert parser.cost == 0.9
-    assert parser.final
+    assert parser.final is True
     assert events[-1].cost == 0.9
-    assert events[-1].final
+    assert events[-1].final is True
 
 
 def test_parser_unpriced_model_accumulates_no_cost(
@@ -1549,7 +1549,7 @@ def test_routed_parser_prices_the_result_usage_through_the_chain(
     assert [event.cost for event in events if event.kind == 'cost'] == []
     (result,) = [event for event in events if event.kind == 'result']
     assert result.cost == pytest.approx(_USAGE_FIRST_COST)
-    assert result.final
+    assert result.final is True
     assert parser.cost == pytest.approx(_USAGE_FIRST_COST)
     assert parser.cost != 99.0
     # an unpriced slug closes with no figure rather than the gateway estimate

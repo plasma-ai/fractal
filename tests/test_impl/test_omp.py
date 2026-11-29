@@ -58,11 +58,11 @@ def test_capability_flags_report_provider_facts_omp(node_with_db: Node) -> None:
     backend = OmpAgent(node_with_db, 'omp')
     assert backend.name == 'omp'
     assert backend.config_file == 'config.yml'
-    assert backend.can_fork
-    assert backend.mints_session
-    assert not backend.needs_pricing
+    assert backend.can_fork is True
+    assert backend.mints_session is True
+    assert backend.needs_pricing is False
     assert backend.cost_scope == 'call'
-    assert not backend.enforces_budget
+    assert backend.enforces_budget is False
     # a cost-reporting agent tracks spend with or without a model
     assert backend.tracks_cost()
     assert backend.tracks_cost('anything')
@@ -109,7 +109,7 @@ def test_parser_maps_the_stream_protocol_omp() -> None:
     assert restamp.model == 'openai/gpt-5.5'
     assert cost.cost == pytest.approx(0.01)
     # agent_end is the authoritative close
-    assert result.final
+    assert result.final is True
     assert result.cost == pytest.approx(0.01)
     assert result.duration is not None
     assert result.duration >= 0.0
@@ -146,7 +146,7 @@ def test_parser_accumulates_per_turn_cost() -> None:
     costs = [event.cost for event in events if event.kind == 'cost']
     assert costs == [pytest.approx(0.028), pytest.approx(0.056)]
     assert parser.cost == pytest.approx(0.056)
-    assert parser.final
+    assert parser.final is True
 
 
 def test_parser_costless_run_records_no_cost() -> None:

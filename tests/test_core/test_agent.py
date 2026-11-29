@@ -584,7 +584,7 @@ def test_stream_reports_a_budget_stop(node_with_db: Node) -> None:
         {'kind': 'result', 'budget_stopped': True, 'cost': 1.0, 'final': True},
     ]
     result = backend.stream(_lines(frames))
-    assert result.budget_stopped
+    assert result.budget_stopped is True
     names = [type(event).__name__ for event in backend.calls]
     assert 'AgentBudgetEvent' in names
     assert names[-1] == 'AgentCallSuccessEvent'

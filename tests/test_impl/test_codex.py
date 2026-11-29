@@ -371,11 +371,11 @@ def test_capability_flags_report_provider_facts_codex(
     backend = CodexAgent(node_with_db, 'codex')
     assert backend.name == 'codex'
     assert backend.config_file == 'config.toml'
-    assert not backend.can_fork
-    assert backend.mints_session
-    assert backend.needs_pricing
+    assert backend.can_fork is False
+    assert backend.mints_session is True
+    assert backend.needs_pricing is True
     assert backend.cost_scope == 'call'
-    assert not backend.enforces_budget
+    assert backend.enforces_budget is False
     # a token-priced agent tracks spend only with a priced model
     monkeypatch.setattr(pricing, '_load', lambda: _PRICING)
     assert backend.tracks_cost('o3')
@@ -445,7 +445,7 @@ def test_parser_never_prices_unbound_wire_totals() -> None:
     assert not events
     (result,) = parser.finish()
     assert result.kind == 'result'
-    assert result.final
+    assert result.final is True
     assert result.cost is None
     assert parser.cost is None
 
@@ -670,7 +670,7 @@ def test_stream_without_process_records_session_but_not_wire_cost(
     assert node.sessions.get('codex') == 'thr_abc'
     assert result.session == 'thr_abc'
     assert result.cost is None
-    assert not result.final
+    assert result.final is False
 
 
 def test_stream_detached_keeps_session_unpersisted_codex(node_with_db: Node) -> None:
@@ -716,7 +716,7 @@ def test_stream_prices_each_invocation_from_its_own_rollout_records(
     assert result.session == _SESSION
     assert result.model == _MODEL
     assert result.cost == pytest.approx(_FRESH_COST)
-    assert result.final
+    assert result.final is True
     # the resumed run prices only the record it appended (_RESUMED_USAGE)
     second = _named_step(backend, 'SECOND')
     command = _command(backend, resumed, _RESUMED_WIRE, resume=True)
@@ -1438,7 +1438,7 @@ def test_nonzero_exit_closes_unpriced_and_silent(
     result, events = _drive(backend, command, step_id=step)
     assert result.session == _SESSION
     assert result.cost is None
-    assert not result.final
+    assert result.final is False
     assert backend.node.db.read('steps', where={'step_id': step})[0]['cost'] is None
     # the loop attributes the exit; the stream just closes on wall time
     assert [event.kind for event in events] == ['session', 'text', 'result']
