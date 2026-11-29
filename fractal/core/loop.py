@@ -129,8 +129,9 @@ _UNAVAILABLE_BACKOFF_CAP_SECONDS = _BILLING_BACKOFF_CAP_SECONDS
 # a fetch per iteration
 _PRICING_MAX_AGE = '24h'
 
-# the cost-cap refusals the boot scan and the step launch share: each gap is
-# the short reason the run or step row persists, and its remedy rides stderr
+# the cost-cap refusals the boot scan and the step launch share, each split
+# into the gap the boot persists alone as the run row's short reason and the
+# remedy that rides stderr with it -- the step row's reason carries both
 _UNRECORDED_GAP = (
     '{agent} in {step} records no dollar cost, so a cost cap can never trip'
 )
