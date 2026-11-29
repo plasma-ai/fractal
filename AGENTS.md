@@ -130,9 +130,11 @@ ramp-up.
 - **Pattern discovery over pattern memorization.** When working in a file, treat
   the local code as the authority. If a file uses a pattern not documented here,
   adopt it — don't introduce the documented pattern as a "correction."
-- **Resolve conflicts in favor of local code.** If a documented pattern
-  conflicts with what you see in the file you're editing, follow the file. Flag
-  the discrepancy but don't "fix" it unilaterally.
+- **Resolve conflicts by what is correct.** When a documented pattern and the
+  code you're editing disagree, choose whichever gives the better code: change
+  the code to the pattern when that improves it; otherwise keep the code and
+  record the departure — a comment at the site, or one sentence in the
+  repository's `AGENTS.md` when it recurs.
 - **New patterns propagate by observation.** The codebase evolves. When you
   encounter a pattern that's clearly intentional but not documented, follow it
   in your new code. The user will correct you if it's a mistake.
