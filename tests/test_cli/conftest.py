@@ -151,9 +151,12 @@ def _reap_group(proc: subprocess.Popen) -> None:
     unconditionally: a clean exit's already-dead chain is a no-op.
     """
     descendants = _descendant_pids(proc.pid)
+    # macOS refuses a group signal (EPERM) when every member has exited but
+    # awaits reaping -- nothing there is left to kill, and a live descendant
+    # still takes its own kill below
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     for pid in descendants:
         try:
