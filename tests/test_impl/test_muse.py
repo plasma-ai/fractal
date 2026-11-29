@@ -25,6 +25,7 @@ import pytest
 from fractal.cli.utils import StreamRenderer
 from fractal.core.node import Node
 from fractal.impl.muse import MuseAgent, MuseParser
+from tests.test_core.streams import muse_subagent
 
 __all__ = [
     'test_capability_flags_report_provider_facts_muse',
@@ -38,6 +39,7 @@ __all__ = [
     'test_parser_tolerates_garbage_muse',
     'test_events_render_through_the_production_renderer_muse',
     'test_stream_records_session_and_model_without_cost_muse',
+    'test_stream_replays_a_captured_subagent_run_muse',
     'test_stream_detached_keeps_session_unpersisted_muse',
     'test_stream_fails_on_a_failed_terminal_muse',
     'test_invocation_modes_build_the_pinned_argv_muse',
@@ -361,6 +363,36 @@ def test_stream_records_session_and_model_without_cost_muse(node_with_db: Node) 
     assert node.sessions.get('muse') == _SESSION
     assert result.session == _SESSION
     assert result.cost is None
+
+
+def test_stream_replays_a_captured_subagent_run_muse(node_with_db: Node) -> None:
+    """A live capture closes clean and unpriced, on its one served model.
+
+    Muse Code 1.4.25 spawning one sub-agent: most of its 74 frames are task
+    lifecycle frames the parser skips, and the sub-agent adds no model of
+    its own to the served-model record a pinned step is checked against.
+    """
+    node = node_with_db
+    backend = MuseAgent(node, 'muse')
+    (step_id,) = _steps(node, 1)
+    capture = [line.replace('@SESSION@', _SESSION) for line in muse_subagent]
+    parser = MuseParser()
+    events = [event for line in capture for event in parser.feed(line)]
+    # the two sub-agent tool calls surface by name
+    assert [event.tool for event in events if event.kind == 'tool'] == [
+        'subagent_spawn',
+        'subagent_wait',
+    ]
+    result = backend.stream(capture, step_id=step_id)
+    assert result.final
+    assert result.cost is None
+    assert result.models == ('muse-spark-1.3',)
+    row = node.db.read('steps', where={'step_id': step_id})[0]
+    assert (row['session'], row['model'], row['cost']) == (
+        _SESSION,
+        'muse-spark-1.3',
+        None,
+    )
 
 
 def test_stream_detached_keeps_session_unpersisted_muse(node_with_db: Node) -> None:
