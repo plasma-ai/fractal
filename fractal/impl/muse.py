@@ -1,13 +1,11 @@
-"""Muse (``muse``) CLI agent implementation."""
+"""Muse Code (``muse``) CLI agent implementation."""
 
 from __future__ import annotations
 
 import json
 import os
 import pathlib
-import subprocess
 import time
-from collections.abc import Callable
 from typing import Optional
 
 from fractal.core.agent import Agent, Invocation, StreamEvent, StreamParser
@@ -32,7 +30,8 @@ class MuseParser(StreamParser):
     carries the session in its ``stream`` envelope, and the payloads that
     matter are ``run.model.configured`` (served model), ``run.output.delta``
     (assistant text), ``tool.result`` (the only frame naming a tool),
-    ``run.usage`` (per-model token totals), and the ``run.terminal`` close.
+    ``run.usage`` (the models the invocation ran), and the ``run.terminal``
+    close.
     """
 
     def __init__(self: MuseParser, *, model: Optional[str] = None) -> None:
@@ -44,9 +43,6 @@ class MuseParser(StreamParser):
         # muse reports no invocation duration, so the close falls back to
         # wall time (an exec launches and exits per invocation)
         self._started = time.monotonic()
-        # per-model token totals from the latest run.usage frame; muse is
-        # subscription-billed, so the stream carries no USD figure at all
-        self.tokens: dict[str, dict[str, int]] = {}
 
     def feed(self: MuseParser, line: str) -> list[StreamEvent]:
         """Parse one muse JSONL frame into normalized events."""
@@ -65,7 +61,7 @@ class MuseParser(StreamParser):
             return []
         events: list[StreamEvent] = []
         # every frame's envelope names the session (muse mints the id, or
-        # adopts the caller-stamped --session-id); capture it once
+        # adopts the caller-minted --session-id); capture it once
         stream = event.get('stream')
         if isinstance(stream, dict) and stream.get('kind') == 'session':
             session = stream.get('id')
@@ -105,36 +101,27 @@ class MuseParser(StreamParser):
             if not isinstance(tool, str) or not tool:
                 tool = '?'
             events.append(StreamEvent(kind='tool', tool=tool))
-        # token usage closes the run: totals are cumulative for the whole
-        # invocation (children excluded), so the latest frame replaces, never
-        # adds; no cost event is emitted -- there is no USD fact to report
+        # token usage names the models the invocation ran; no cost event is
+        # emitted -- there is no USD fact to report
         elif event_type == 'run.usage':
             models = payload.get('models')
             if isinstance(models, list):
+                named: list[str] = []
                 for entry in models:
                     if not isinstance(entry, dict):
                         continue
                     served = entry.get('model')
-                    if not isinstance(served, str) or not served:
-                        continue
-                    if served not in self.models:
-                        self.models.append(served)
-                    totals: dict[str, int] = {}
-                    for key in (
-                        'input_tokens',
-                        'output_tokens',
-                        'reasoning_tokens',
-                        'cached_tokens',
-                    ):
-                        value = entry.get(key)
-                        if isinstance(value, int) and not isinstance(value, bool):
-                            totals[key] = value
-                    self.tokens[served] = totals
-        # the terminal frame is the invocation's authoritative end; anything
-        # but a completed terminal fails the step and names the reason.
-        # Internal task.lifecycle.failed frames are NOT surfaced: sub-tasks
-        # (reminders, judges) fail benignly inside healthy runs, and a real
-        # failure still arrives here
+                    if isinstance(served, str) and served:
+                        named.append(served)
+                # a multi-entry usage is ambiguous (an auxiliary model beside
+                # the serving one), so only a sole entry is a served-model
+                # fact -- the drop check fails a pinned step on any other
+                if len(named) == 1 and named[0] not in self.models:
+                    self.models.append(named[0])
+        # the terminal frame alone ends the invocation, and anything but
+        # completed fails the step naming the reason (task.lifecycle.failed
+        # frames stay silent: reminder and judge sub-tasks fail benignly
+        # inside healthy runs)
         elif isinstance(event_type, str) and event_type.startswith('run.terminal.'):
             # one terminal closes the invocation; a duplicate is wire noise
             if self.final:
@@ -162,39 +149,28 @@ class MuseParser(StreamParser):
 
 
 class MuseAgent(Agent):
-    """Muse backend (no USD reporting, caller-stamped sessions).
+    """Muse Code CLI backend (no USD reporting, caller-minted sessions).
 
-    muse bills by subscription allowance, not per call: its stream carries
-    per-model token totals but no USD figure, so steps record no cost and
-    :meth:`tracks_cost` reports ``False`` -- a cost cap on a muse node is
-    refused at preflight instead of silently never tripping. The token
-    totals ride the parser (and the session transcript); the ledger has
-    no token column, so fractal persists none of them.
+    muse's stream carries per-model token totals but no USD figure (a
+    pay-as-you-go login's spend is real but unreported), so steps record
+    no cost and ``records_cost`` is ``False`` -- every cost-cap path
+    refuses a muse node instead of arming a ceiling that could never
+    trip. The token totals ride the session transcript only; the ledger
+    has no token column.
     """
 
     name = 'muse'
-    # node pins travel as flags, so there is no per-node config file to
-    # seed; the node's .muse dir instead serves as muse's XDG config and
-    # data home (see _invocation), with credentials linked in by _seed
+    # muse keeps its config, login, and sessions in the user's own XDG homes
+    # and node pins travel as flags, so there is no per-node config file
     config_file = ''
     can_fork = False
     mints_session = False
     needs_pricing = False
     wants_pricing = False
+    records_cost = False
     cost_scope = 'call'
     enforces_budget = False
     providers = ()
-    effort_levels = (
-        'none',
-        'minimal',
-        'low',
-        'medium',
-        'high',
-        'xhigh',
-        'max',
-        'ultra',
-    )
-    effort_floor = 'high'
 
     __parser__ = MuseParser
 
@@ -212,12 +188,9 @@ class MuseAgent(Agent):
         # muse exec cannot fork a session; a later exec re-enters it
         if mode == 'fork':
             raise NotImplementedError(_NO_FORK)
-        # --yolo is fractal's unattended posture for every backend (an
-        # approval prompt would hang a headless loop); it also drops muse's
-        # own sandbox and trusts the workspace -- deliberate: node steps run
-        # builds, tests, and git unrestricted, sandbox inits fail outright
-        # on hosts whose kernel denies new namespaces, and the worktree --
-        # not the sandbox -- is fractal's isolation boundary (see README)
+        # --yolo is the unattended posture of every backend (an approval
+        # prompt would hang a headless loop); it drops muse's own sandbox too,
+        # leaving the worktree as the isolation boundary (see README)
         argv = [*self.parts, 'exec', '--json', '--yolo']
         argv += ['--workspace', str(self.node.worktree)]
         if model:
@@ -232,93 +205,37 @@ class MuseAgent(Agent):
         # is '-' ('-1 on that', '--continue looks right') is the message,
         # never mistaken for a flag that fails the run
         argv += ['--', prompt]
-        # run in the worktree (muse anchors the workspace at the cwd); the
-        # node's .muse dir serves as both XDG homes, so config, bundled
-        # state, and sessions stay per-node -- only the auth link _seed
-        # plants reaches the user's global credentials
-        env = {
-            'XDG_CONFIG_HOME': str(self.config_dir),
-            'XDG_DATA_HOME': str(self.config_dir),
-        }
+        # run in the worktree with no reserved env keys: muse reads only the
+        # generic XDG homes, and relocating those would relocate every tool
+        # the agent runs (git, gh, uv) with them
         return Invocation(
             agent=self.name,
             argv=tuple(argv),
             cwd=self.node.worktree,
-            env=env,
             session=session,
         )
 
-    @classmethod
-    def _seed(
-        cls: type[MuseAgent],
-        node_dir: pathlib.Path,
-        *,
-        parent_dir: Optional[pathlib.Path] = None,
-    ) -> None:
-        """Link the user's muse credentials into the node's XDG home.
+    def _transcript(self: MuseAgent, session: str) -> Optional[pathlib.Path]:
+        """No expected path: muse shards its session logs by date.
 
-        ``auth.json`` is symlinked from the global config home (never
-        copied), so a token refresh from any node or interactive session
-        updates the one shared file -- the codex pattern.
+        The log lands at ``sessions/<y>/<m>/<d>/<session>/session.jsonl``
+        under muse's data home, and the date folders are unknowable up
+        front, so :meth:`_transcript_fallback` globs for it.
         """
-        home = node_dir / f'.{cls.name}' / 'muse'
-        home.mkdir(parents=True, exist_ok=True)
-        global_home = (
-            pathlib.Path(os.environ['XDG_CONFIG_HOME']) / 'muse'
-            if os.environ.get('XDG_CONFIG_HOME')
-            else pathlib.Path.home() / '.config' / 'muse'
-        )
-        auth = global_home / 'auth.json'
-        link = home / 'auth.json'
-        if auth.is_file() and not link.is_symlink() and not link.exists():
-            link.symlink_to(auth)
-
-    def _preflight(
-        self: MuseAgent,
-        model: Optional[str],
-        *,
-        register: Optional[Callable[[subprocess.Popen], None]] = None,
-    ) -> Optional[str]:
-        """Refuse a cost-capped muse run before anything spawns.
-
-        muse records no dollar spend, so a cap could never trip; the
-        loop's per-step priced-model error would send the operator after
-        a priced model that cannot exist for this backend. Name the real
-        remedy here instead.
-        """
-        caps = ('max_cost', 'max_iter_cost', 'max_step_cost')
-        if any(self.node.config.get(key) is not None for key in caps):
-            raise RuntimeError(
-                'muse nodes record no dollar cost (subscription allowance),'
-                ' so a cost cap can never trip; remove max_cost,'
-                ' max_iter_cost, and max_step_cost, and bound the run with'
-                ' max_iters and time caps instead.'
-            )
         return None
 
-    def tracks_cost(self: MuseAgent, model: Optional[str] = None) -> bool:
-        """Return whether spend will be recorded: never, in USD terms.
-
-        The stream reports tokens against a subscription allowance, so no
-        dollar figure exists to record; reporting ``False`` makes a cost
-        cap fail the launch loudly (the loop's priced-model error) rather
-        than arm a ceiling that can never trip.
-        """
-        return False
-
-    def _transcript(self: MuseAgent, session: str) -> Optional[pathlib.Path]:
-        """Session log under the node's own muse data home.
-
-        ``_invocation`` points muse's XDG homes at the node's ``.muse``
-        dir, so the session log lands at
-        ``.muse/muse/sessions/<y>/<m>/<d>/<session>/session.jsonl`` --
-        inside the node's own territory, like every sibling backend, and
-        never mixed with the user's interactive sessions. The date shard
-        is muse's own layout, so the lookup wildcards it. ``None`` until
-        muse creates the file.
-        """
-        sessions = self.config_dir / 'muse' / 'sessions'
-        found = sorted(sessions.glob(f'*/*/*/{session}/session.jsonl'))
+    def _transcript_fallback(
+        self: MuseAgent,
+        session: str,
+    ) -> Optional[pathlib.Path]:
+        """Data-home-wide glob for the session log."""
+        # the data home is the user's own, shared with interactive sessions
+        # (the base gates this glob on the id being recorded for THIS node)
+        data_home = os.environ.get('XDG_DATA_HOME')
+        default_home = pathlib.Path.home() / '.local' / 'share'
+        home = pathlib.Path(data_home) if data_home else default_home
+        root = home / 'muse'
+        found = sorted(root.glob(f'sessions/*/*/*/{session}/session.jsonl'))
         if found:
             return found[-1]
         return None

@@ -7,18 +7,6 @@ may include breaking changes, each listed under a Breaking heading.
 
 ## [Unreleased]
 
-### Added
-
-- A `muse` agent backend (Muse): nodes can run `muse exec --json --yolo`
-  headlessly with fractal-minted session ids (`fractal init --agent=muse`). The
-  node's `.muse` directory serves as muse's XDG config and data home, with
-  `auth.json` symlinked from the global config home; sessions resume in place
-  and cannot be forked. muse bills by subscription allowance, so its stream
-  carries per-model token totals but no dollar figure: muse steps record no
-  cost, and a cost cap on a muse node is refused at preflight instead of arming
-  a ceiling that could never trip — bound muse nodes with iteration and time
-  caps.
-
 ### Breaking
 
 - `Invocation` carries a claude or codex prompt in its new `stdin` field, and
@@ -26,6 +14,19 @@ may include breaking changes, each listed under a Breaking heading.
   delegates to `super()._spawn` keeps working. One that builds `Popen` itself,
   or an executor a host ships the invocation to, launches those agents with no
   prompt: feed the `stdin` text on the process's standard input.
+
+### Added
+
+- A `muse` agent backend (Muse Code): nodes can run `muse exec --json --yolo`
+  headlessly with fractal-minted session ids (`fractal init --agent=muse`). muse
+  runs on the user's own config, login, and session store, shared with
+  interactive muse sessions; sessions resume in place and cannot be forked.
+  muse's stream carries per-model token totals but no dollar figure, so muse
+  steps record no cost (pay-as-you-go spend on an API key is real but neither
+  recorded nor capped), and a cost cap on a muse node is refused (at init, on a
+  retune, on `node config set`, at launch, at preflight, and at each step)
+  instead of arming a ceiling that could never trip; a capped node cannot spawn
+  a muse child — bound muse nodes with iteration and time caps.
 
 ### Fixed
 

@@ -260,14 +260,15 @@ step is normal.
 muse
 ~~~~
 
-Requires the ``muse`` binary (Muse) installed and logged in.
-The node's ``.muse`` directory serves as muse's XDG config and data
-home (``XDG_CONFIG_HOME`` and ``XDG_DATA_HOME`` both point there), so
-settings, state, and sessions stay per-node; only credentials are
-shared — ``auth.json`` is symlinked from the global config home
-(``~/.config/muse``, or ``$XDG_CONFIG_HOME/muse``), never copied, so a
-token refresh updates the one global file. There is no per-node config
-file; node pins travel as flags. Runs headlessly as
+Requires the ``muse`` binary (Muse) installed and logged in. muse runs
+on the user's own config, login, and session store (its XDG config and
+data homes, ``~/.config/muse`` and ``~/.local/share/muse`` by default),
+shared with interactive muse sessions as claude nodes share
+``~/.claude``. Fractal sets no environment for it: muse reads only the
+generic XDG homes, which git, gh, and uv read too, so relocating them
+per node would hide those tools' user config from every muse step.
+There is no per-node config file; node pins travel as flags. Runs
+headlessly as
 ``muse exec --json --yolo``: ``--yolo`` disables approval and muse's
 own sandbox and trusts the worktree, so every tool call is
 auto-approved — the same unattended posture as every other backend,
@@ -276,12 +277,14 @@ launch muse nodes whose task you would trust unsupervised, preferably
 on a sandboxed or disposable host. Fractal mints the session id and
 stamps it on the step row; ``muse exec --session-id`` adopts it, and a
 later exec with the same id resumes the session in place. ``muse``
-sessions cannot be forked — resume them in place instead. muse bills
-by subscription allowance, not per call: its stream carries per-model
-token totals but no dollar figure (the totals ride the session
-transcript; the ledger has no token column and persists none of them),
-so steps record no cost, and a cost cap on a muse node is refused at
-preflight instead of arming a ceiling that could never trip — bound
+sessions cannot be forked — resume them in place instead. muse's
+stream carries per-model token totals but no dollar figure (the totals
+ride the session transcript; the ledger has no token column and persists
+none of them), so steps record no cost. That matches a subscription
+login; a pay-as-you-go login (an API key) spends real money per token,
+which fractal neither records nor caps. Every cost cap on a muse node is
+refused
+instead of arming a ceiling that could never trip (see `Costs`_) — bound
 muse nodes with iteration and time caps.
 
 opencode
@@ -336,7 +339,8 @@ Before its first iteration, a run fails fast when the node cannot
 possibly work:
 
 - under a cost cap, every token-priced step's effective model must be in
-  the price table (the first gap names its step);
+  the price table (the first gap names its step), and no step may run an
+  agent that records no dollar cost (``muse``);
 - the agent binary must be on ``PATH``;
 - an ``openrouter``-routed node must have ``OPENROUTER_API_KEY`` set;
 - ``codex`` with an explicit model runs its acceptance probe, and a probe
@@ -460,7 +464,13 @@ From the user's point of view:
 - **A cost cap requires trackable spend.** On a token-priced or routed
   agent the model must be set and present in the pricing table, or the
   run aborts at preflight naming the step; a step file edited mid-run to
-  such a model fails at launch with a specific error.
+  such a model fails at launch with a specific error. On ``muse``, which
+  records no dollar figure at all, every cost cap is refused: ``node init``,
+  ``node update`` and ``node config set`` refuse the cap, a capped node
+  cannot spawn a muse
+  child (its children must each set ``--max-cost``), ``node start`` refuses
+  a cap written into the config by hand, the run aborts at preflight on a
+  muse step, and a cap armed mid-run fails the next muse step at launch.
 
 Sessions and transcripts
 ------------------------
@@ -526,7 +536,8 @@ layout:
    * - ``omp``
      - ``<node_dir>/.omp/sessions/*/*_<session>.jsonl``
    * - ``muse``
-     - ``<node_dir>/.muse/muse/sessions/<y>/<m>/<d>/<session>/session.jsonl``
+     - ``~/.local/share/muse/sessions/<y>/<m>/<d>/<session>/session.jsonl``
+       (under ``$XDG_DATA_HOME/muse`` when set)
    * - ``opencode``
      - none — sessions live in opencode's central database
 
