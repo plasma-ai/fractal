@@ -465,8 +465,9 @@ From the user's point of view:
   agent the model must be set and present in the pricing table, or the
   run aborts at preflight naming the step; a step file edited mid-run to
   such a model fails at launch with a specific error. On ``muse``, which
-  records no dollar figure at all, every cost cap is refused: ``node init``
-  and ``node update`` refuse the cap, a capped node cannot spawn a muse
+  records no dollar figure at all, every cost cap is refused: ``node init``,
+  ``node update`` and ``node config set`` refuse the cap, a capped node
+  cannot spawn a muse
   child (its children must each set ``--max-cost``), ``node start`` refuses
   a cap written into the config by hand, the run aborts at preflight on a
   muse step, and a cap armed mid-run fails the next muse step at launch.

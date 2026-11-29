@@ -24,9 +24,9 @@ may include breaking changes, each listed under a Breaking heading.
   muse's stream carries per-model token totals but no dollar figure, so muse
   steps record no cost (pay-as-you-go spend on an API key is real but neither
   recorded nor capped), and a cost cap on a muse node is refused (at init, on a
-  retune, at launch, at preflight, and at each step) instead of arming a ceiling
-  that could never trip; a capped node cannot spawn a muse child — bound muse
-  nodes with iteration and time caps.
+  retune, on `node config set`, at launch, at preflight, and at each step)
+  instead of arming a ceiling that could never trip; a capped node cannot spawn
+  a muse child — bound muse nodes with iteration and time caps.
 
 ### Fixed
 

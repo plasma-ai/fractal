@@ -33,6 +33,7 @@ __all__ = [
     'test_node_config_set_cannot_flip_user_flag',
     'test_node_config_set_cannot_promote_a_child_to_a_root',
     'test_node_config_set_records_its_reserve_as_explicit',
+    'test_node_config_set_refuses_a_cost_cap_on_an_agent_that_records_no_cost',
     'test_corrupt_config_errors_naming_the_file',
 ]
 
@@ -385,6 +386,43 @@ def test_node_config_set_records_its_reserve_as_explicit(task: pathlib.Path) -> 
         cleared = _run(task, 'node', 'config', 'set', 'reserve_budget=null')
         assert cleared.returncode == 0, cleared.stdout + cleared.stderr
         assert 'reserve_mode: explicit -> unset' in cleared.stdout
+    finally:
+        config_path.write_text(original, encoding='utf-8')
+
+
+@pytest.mark.parametrize(
+    argnames=('first', 'second'),
+    argvalues=[
+        # a cap set on a node that already runs muse
+        ('agent=muse', 'max_cost=5'),
+        # muse set on a node that already carries a cap
+        ('max_cost=5', 'agent=muse'),
+    ],
+    ids=['cap-on-muse', 'muse-under-cap'],
+)
+def test_node_config_set_refuses_a_cost_cap_on_an_agent_that_records_no_cost(
+    task: pathlib.Path,
+    first: str,
+    second: str,
+) -> None:
+    """``config set`` never stores a cost cap beside an agent that records none.
+
+    muse records no dollar spend, so a cap on it could never trip; the merged
+    validator refuses the write that would pair them, in either order, as
+    ``init`` refuses the pair, and the key keeps its prior value. The original
+    config is restored so the shared fixture is left as found.
+    """
+    config_path = task / '.fractal' / 'main.task' / 'config.json'
+    original = config_path.read_text(encoding='utf-8')
+    key, _, _ = second.partition('=')
+    try:
+        written = _run(task, 'node', 'config', 'set', first)
+        assert written.returncode == 0, written.stdout + written.stderr
+        before = _run(task, 'config', '_get', key).stdout.strip()
+        refused = _run(task, 'node', 'config', 'set', second)
+        assert refused.returncode == 2, refused.stdout + refused.stderr
+        assert 'muse records no dollar cost' in (refused.stdout + refused.stderr)
+        assert _run(task, 'config', '_get', key).stdout.strip() == before
     finally:
         config_path.write_text(original, encoding='utf-8')
 
