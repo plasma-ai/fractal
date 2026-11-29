@@ -881,13 +881,17 @@ def scripted_claude(
         return agent
 
     yield make
-    # each stand-in led its own group: sweep whatever a launch left behind
+    # each stand-in led its own group: sweep any launch the loop never
+    # reaped -- a reaped one's group id is no longer this test's to signal,
+    # and a leader not yet waited on still holds its id
     for agent in agents:
         for process in agent.spawned:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            if process.returncode is None:
+                # a group of zombies alone refuses the signal
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
             process.wait(timeout=5)
             process.stdout.close()
 
@@ -8853,18 +8857,23 @@ def test_drain_lineage_recognizes_the_seat_commands(
         assert leader.returncode == 0, stderr
         assert stdout.strip() == 'True', stderr
     finally:
-        # kill the check's group, then the leader's -- the check leads a
-        # group of its own, which the leader's group kill never reaches
-        groups = []
-        if check_pid.exists():
-            groups.append(int(check_pid.read_text(encoding='utf-8')))
-        groups.append(leader.pid)
-        for group in groups:
-            try:
-                os.killpg(group, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        # a finished relay left nothing running -- the check holds the
+        # leader's stderr pipe until it exits -- and a group id whose
+        # processes are gone is no longer this test's to signal. An
+        # unfinished one kills the check's group, then the leader's: the
+        # check leads a group of its own, which the leader's group kill
+        # never reaches, and a leader not yet waited on still holds its id
         if leader.returncode is None:
+            groups = []
+            if check_pid.exists():
+                groups.append(int(check_pid.read_text(encoding='utf-8')))
+            groups.append(leader.pid)
+            for group in groups:
+                # a group of zombies alone refuses the signal
+                try:
+                    os.killpg(group, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
             leader.communicate()
 
 
