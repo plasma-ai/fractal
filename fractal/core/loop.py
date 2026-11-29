@@ -129,6 +129,19 @@ _UNAVAILABLE_BACKOFF_CAP_SECONDS = _BILLING_BACKOFF_CAP_SECONDS
 # a fetch per iteration
 _PRICING_MAX_AGE = '24h'
 
+# the cost-cap refusals the boot scan and the step launch share: each gap is
+# the short reason the run or step row persists, and its remedy rides stderr
+_UNRECORDED_GAP = (
+    '{agent} in {step} records no dollar cost, so a cost cap can never trip'
+)
+_UNRECORDED_REMEDY = (
+    'remove the cost caps and bound the run with iteration and time caps'
+)
+_NO_MODEL_GAP = 'a cost cap requires a model for {agent} in {step}'
+_NO_MODEL_REMEDY = 'set --model or model: to a priced model'
+_UNPRICED_GAP = 'cost cap set but model {model!r} ({step}) has no pricing entry'
+_UNPRICED_REMEDY = 'set a priced model or remove the cost cap'
+
 # the dash-segment widths a dated model snapshot stamps: one YYYYMMDD run,
 # or a dashed YYYY-MM-DD (a dotted date normalizes to the same three) -- the
 # whole tail must be the stamp, so a version bump ahead of a date
@@ -938,15 +951,8 @@ class Loop:
             # a backend that records no spend can never trip a cap,
             # whatever its model
             for path, backend in unrecorded:
-                gap = (
-                    f'{backend.name} in {path.name} records no dollar cost,'
-                    f' so a cost cap can never trip'
-                )
-                remedy = (
-                    'remove the cost caps and bound the run with iteration and'
-                    ' time caps'
-                )
-                print(f'Error: {gap}; {remedy}', file=sys.stderr)
+                gap = _UNRECORDED_GAP.format(agent=backend.name, step=path.name)
+                print(f'Error: {gap}; {_UNRECORDED_REMEDY}', file=sys.stderr)
                 self._abort_preflight(gap)
             for path, backend, model in priced:
                 if backend.tracks_cost(model or None):
@@ -954,16 +960,11 @@ class Loop:
                 # the gap alone is the short reason the run row persists;
                 # the remedy rides stderr with it
                 if not model:
-                    gap = (
-                        f'a cost cap requires a model for {backend.name} in {path.name}'
-                    )
-                    remedy = 'set --model or model: to a priced model'
+                    gap = _NO_MODEL_GAP.format(agent=backend.name, step=path.name)
+                    remedy = _NO_MODEL_REMEDY
                 else:
-                    gap = (
-                        f'cost cap set but model {model!r} ({path.name})'
-                        f' has no pricing entry'
-                    )
-                    remedy = 'set a priced model or remove the cost cap'
+                    gap = _UNPRICED_GAP.format(model=model, step=path.name)
+                    remedy = _UNPRICED_REMEDY
                 print(f'Error: {gap}; {remedy}', file=sys.stderr)
                 self._abort_preflight(gap)
         # provider preflight via the seam: the binary must be on PATH, and a
@@ -2836,30 +2837,15 @@ class Loop:
         any_cap = any(cap is not None for cap in caps)
         if not agent.tracks_cost(step_model or None) and any_cap:
             if not agent.records_cost:
-                msg = (
-                    f'{agent.name} records no dollar cost, so a cost cap can'
-                    f' never trip; remove the cost caps and bound the run with'
-                    f' iteration and time caps'
-                )
-                print(f'Error: {msg}', file=sys.stderr)
-                return close(
-                    StepResult(status='failed', exit_code=1, reason=_one_line(msg))
-                )
-            if not step_model:
-                msg = (
-                    f'a cost cap requires a model for {agent.name} in'
-                    f' {step.path.name}; set --model or model: to a priced'
-                    f' model'
-                )
-                print(f'Error: {msg}', file=sys.stderr)
-                return close(
-                    StepResult(status='failed', exit_code=1, reason=_one_line(msg))
-                )
-            msg = (
-                f'cost cap set but model {step_model!r} has no'
-                f' pricing entry; set a priced model or remove the cost'
-                f' cap'
-            )
+                gap = _UNRECORDED_GAP.format(agent=agent.name, step=step.path.name)
+                remedy = _UNRECORDED_REMEDY
+            elif not step_model:
+                gap = _NO_MODEL_GAP.format(agent=agent.name, step=step.path.name)
+                remedy = _NO_MODEL_REMEDY
+            else:
+                gap = _UNPRICED_GAP.format(model=step_model, step=step.path.name)
+                remedy = _UNPRICED_REMEDY
+            msg = f'{gap}; {remedy}'
             print(f'Error: {msg}', file=sys.stderr)
             return close(
                 StepResult(status='failed', exit_code=1, reason=_one_line(msg))

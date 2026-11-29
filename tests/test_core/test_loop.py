@@ -5237,12 +5237,12 @@ def test_boot_and_step_launch_refuse_a_cost_cap_on_an_agent_that_records_no_cost
     err = capsys.readouterr().err
     assert f'Error: {reason}; remove the cost caps' in err
     assert 'priced model' not in err
-    # a cap the boot never saw is refused at the step launch
+    # a cap the boot never saw is refused at the step launch, in the same words
     loop = MockLoop(loop_node)
     loop.run()
     assert loop.launched == []
     err = capsys.readouterr().err
-    assert 'muse records no dollar cost, so a cost cap can never trip' in err
+    assert f'Error: {reason}; remove the cost caps' in err
     assert 'priced model' not in err
 
 
