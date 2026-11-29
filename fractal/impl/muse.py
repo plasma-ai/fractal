@@ -106,13 +106,13 @@ class MuseParser(StreamParser):
         elif event_type == 'run.usage':
             models = payload.get('models')
             if isinstance(models, list):
-                named = [
-                    entry['model']
-                    for entry in models
-                    if isinstance(entry, dict)
-                    and isinstance(entry.get('model'), str)
-                    and entry['model']
-                ]
+                named: list[str] = []
+                for entry in models:
+                    if not isinstance(entry, dict):
+                        continue
+                    served = entry.get('model')
+                    if isinstance(served, str) and served:
+                        named.append(served)
                 # a multi-entry usage is ambiguous (an auxiliary model beside
                 # the serving one), so only a sole entry is a served-model
                 # fact -- the drop check fails a pinned step on any other
@@ -232,11 +232,9 @@ class MuseAgent(Agent):
         # the data home is the user's own, shared with interactive sessions
         # (the base gates this glob on the id being recorded for THIS node)
         data_home = os.environ.get('XDG_DATA_HOME')
-        root = (
-            pathlib.Path(data_home) / 'muse'
-            if data_home
-            else pathlib.Path.home() / '.local' / 'share' / 'muse'
-        )
+        default_home = pathlib.Path.home() / '.local' / 'share'
+        home = pathlib.Path(data_home) if data_home else default_home
+        root = home / 'muse'
         found = sorted(root.glob(f'sessions/*/*/*/{session}/session.jsonl'))
         if found:
             return found[-1]

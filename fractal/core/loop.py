@@ -935,8 +935,8 @@ class Loop:
         # instant zero-cost failures would read as a billing outage
         caps = (self._max_cost, self._max_iter_cost, self._max_step_cost)
         if any(cap is not None for cap in caps):
-            # a backend that records no spend can never trip a cap, whatever
-            # its model
+            # a backend that records no spend can never trip a cap,
+            # whatever its model
             for path, backend in unrecorded:
                 gap = (
                     f'{backend.name} in {path.name} records no dollar cost,'

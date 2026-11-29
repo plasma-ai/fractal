@@ -158,7 +158,7 @@ __all__ = [
     'test_a_malformed_offline_mode_aborts_the_boot',
     'test_preflight_logs_what_a_passed_probe_spent',
     'test_preflight_refuses_a_cap_over_an_unpriced_model',
-    'test_cost_caps_refuse_an_agent_that_records_no_cost',
+    'test_boot_and_step_launch_refuse_a_cost_cap_on_an_agent_that_records_no_cost',
     'test_park_if_latched_walks_ancestors_with_resume_exemption',
     'test_step_budget_math_binds_the_tightest_cap',
     'test_run_spent_counts_recorded_cost_only',
@@ -5199,7 +5199,7 @@ def test_preflight_refuses_a_cap_over_an_unpriced_model(
     argvalues=[False, True],
     ids=['node-agent', 'step-override'],
 )
-def test_cost_caps_refuse_an_agent_that_records_no_cost(
+def test_boot_and_step_launch_refuse_a_cost_cap_on_an_agent_that_records_no_cost(
     loop_node: Node,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture,

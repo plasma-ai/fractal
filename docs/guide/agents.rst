@@ -467,9 +467,9 @@ From the user's point of view:
   such a model fails at launch with a specific error. On ``muse``, which
   records no dollar figure at all, every cost cap is refused: ``node init``
   and ``node update`` refuse the cap, a capped node cannot spawn a muse
-  child (its children must each carry a cap), ``node start`` refuses a cap
-  written into the config by hand, the run aborts at preflight on a muse
-  step, and a cap armed mid-run fails the next muse step at launch.
+  child (its children must each set ``--max-cost``), ``node start`` refuses
+  a cap written into the config by hand, the run aborts at preflight on a
+  muse step, and a cap armed mid-run fails the next muse step at launch.
 
 Sessions and transcripts
 ------------------------

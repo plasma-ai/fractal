@@ -267,7 +267,7 @@ def test_parser_closes_on_the_terminal_outcome_muse(
     assert close.kind == 'result'
     assert close.final
     assert close.cost is None
-    assert close.failed == (error is not None)
+    assert close.failed is (error is not None)
     assert parser.errors == ([] if error is None else [error])
 
 
@@ -506,9 +506,13 @@ def test_transcript_serves_only_sessions_recorded_for_the_node(
     logged_step, pending_step = _steps(node, 2)
     node.record.step_session('muse', step_id=logged_step, model=None, session=_SESSION)
     found = backend.transcript(_SESSION)
-    assert found['exists'] is True
-    assert found['path'] == str(log)
-    assert found['content'] == '{"schema_version": 1}\n'
+    assert found == {
+        'agent': 'muse',
+        'session': _SESSION,
+        'path': str(log),
+        'exists': True,
+        'content': '{"schema_version": 1}\n',
+    }
     # a recorded session muse has not written yet degrades to absent
     pending = '0b9d5b2e-4f3c-4d0e-9a61-2f1c7b8e6d40'
     node.record.step_session('muse', step_id=pending_step, model=None, session=pending)

@@ -1738,7 +1738,8 @@ class Node:
                     raise ValueError(
                         f'{base_word} records no dollar cost, so it cannot run'
                         f' under {parent.branch!r}: a parent with max_cost'
-                        ' requires every child to carry a cost cap.'
+                        ' requires every child to set --max-cost; pass a'
+                        ' different --agent.'
                     )
             # inherit the provider route the same way, materializing it only when
             # the child's agent supports routes -- an openrouter-defaulting
@@ -2682,7 +2683,8 @@ class Node:
             raise ValueError('No agent configured; set --agent at node init.')
         base_word = command_base(agent)
         backend = resolve(base_word, root=self.db.path.parent)
-        # the steering path can arm a cost cap the setters would refuse
+        # the steering path (a hand edit, or node config set) can arm a cost
+        # cap that init and the retune refuse
         caps = ('max_cost', 'max_iter_cost', 'max_step_cost')
         if not backend.records_cost:
             if any(self.config.get(key) is not None for key in caps):

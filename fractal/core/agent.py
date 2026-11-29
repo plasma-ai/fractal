@@ -1233,6 +1233,7 @@ class Agent:
         always track; token-priced agents track only a model present in
         the pricing cache; an agent that records no spend never tracks.
         """
+        # agents that record no spend have no figure to track
         if not self.records_cost:
             return False
         # cost-reporting agents carry their own figures on the stream
