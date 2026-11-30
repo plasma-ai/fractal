@@ -1,6 +1,6 @@
 {
   "template": "https://github.com/plasma-ai/templates.git",
-  "commit": "9459ccdd61c1cc724453bb24c010ebeff3c1a195",
+  "commit": "30a29d1d400ff85446807583c3afb267b23d248e",
   "checkout": null,
   "context": {
     "cookiecutter": {
@@ -39,7 +39,7 @@
         "docs": "docs.plasma.ai/fractal"
       },
       "_template": "https://github.com/plasma-ai/templates.git",
-      "_commit": "9459ccdd61c1cc724453bb24c010ebeff3c1a195"
+      "_commit": "30a29d1d400ff85446807583c3afb267b23d248e"
     }
   },
   "directory": "python"
