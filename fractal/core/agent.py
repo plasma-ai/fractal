@@ -46,6 +46,7 @@ __all__ = [
 _AGENTS: dict[str, Union[str, type[Agent]]] = {
     'claude': 'fractal.impl.claude:ClaudeAgent',
     'codex': 'fractal.impl.codex:CodexAgent',
+    'agy': 'fractal.impl.agy:AgyAgent',
     'grok': 'fractal.impl.grok:GrokAgent',
     'muse': 'fractal.impl.muse:MuseAgent',
     'opencode': 'fractal.impl.opencode:OpencodeAgent',
