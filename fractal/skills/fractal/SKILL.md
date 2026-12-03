@@ -184,10 +184,11 @@ node's `skills/fractal/SKILL.md` Cost section; read it there when advising the
 user or reading a capped node's status.
 
 Nodes run their agent with elevated permissions by design (Claude
-`bypassPermissions`, Codex `danger-full-access`, Grok `always-approve`, Muse
-`--yolo`, opencode `"permission": "allow"` plus `--auto`, omp
-`approvalMode: yolo` plus `--yolo`) so they can work unattended — only launch
-nodes whose task you trust to run autonomously.
+`bypassPermissions`, Codex `danger-full-access`, Antigravity
+`--dangerously-skip-permissions`, Grok `always-approve`, Muse `--yolo`, opencode
+`"permission": "allow"` plus `--auto`, omp `approvalMode: yolo` plus `--yolo`)
+so they can work unattended — only launch nodes whose task you trust to run
+autonomously.
 
 ## Activation
 
@@ -250,20 +251,20 @@ Determine the node's state and proceed accordingly:
       `<path>` these nest under it (`<path>/.fractal/`, its wiki folder), not
       the repo root. `--agent` sets the default agent that spawned nodes
       inherit; if the user didn't specify one, default to `--agent=claude` if
-      you are Claude, `--agent=codex` if you are Codex, `--agent=grok` if you
-      are Grok, `--agent=muse` if you are Muse, `--agent=opencode` if you are
-      opencode, or `--agent=omp` if you are Oh My Pi. A `muse` node records no
-      dollar cost, so fractal refuses any cost cap on it, and a capped node
-      cannot spawn one (its children must each set `--max-cost`) — bound muse
-      nodes with iterations and time instead. `--provider` sets the default
-      provider route the same way (e.g. `openrouter` routes claude or codex
-      through OpenRouter on `OPENROUTER_API_KEY`; agents without routes ignore
-      it, and omitting it means each agent's own endpoint). Route mechanics to
-      know: an inherited route is cleared per node with
-      `fractal node config set provider=null`; the key is captured into the
-      node's tmux session at launch (tmux >= 3.2), so rotating it requires a
-      node restart; routed spend is audited on the OpenRouter dashboard (the
-      ledger records the local estimate).
+      you are Claude, `--agent=codex` if you are Codex, `--agent=agy` if you are
+      Antigravity, `--agent=grok` if you are Grok, `--agent=muse` if you are
+      Muse, `--agent=opencode` if you are opencode, or `--agent=omp` if you are
+      Oh My Pi. An `agy` or `muse` node records no dollar cost, so fractal
+      refuses any cost cap on it, and a capped node cannot spawn one (its
+      children must each set `--max-cost`) — bound agy and muse nodes with
+      iterations and time instead. `--provider` sets the default provider route
+      the same way (e.g. `openrouter` routes claude or codex through OpenRouter
+      on `OPENROUTER_API_KEY`; agents without routes ignore it, and omitting it
+      means each agent's own endpoint). Route mechanics to know: an inherited
+      route is cleared per node with `fractal node config set provider=null`;
+      the key is captured into the node's tmux session at launch (tmux >= 3.2),
+      so rotating it requires a node restart; routed spend is audited on the
+      OpenRouter dashboard (the ledger records the local estimate).
    2. `fractal commit "configure <current_branch>" --init` — commits the project
       wiki on the user's base branch, so the node worktree branches from a
       *committed* tree (an uncommitted wiki is invisible to
@@ -545,11 +546,11 @@ Once the node is running, briefly explain how to interact with it:
   `kill`, `chat`, and `merge` (committed work only; the node stays paused) act
   on it (ask a paused node what it was doing — `chat --current` forks the
   interrupted claude, grok, opencode, or omp session, and the TUI's chat does so
-  by default; a codex or muse node gets a fresh session). Note the distinction:
-  `resume` continues a *paused* run in place, while `start --continue` opens a
-  *fresh* run (worktree restored — uncommitted project files need `--clean`, and
-  a budget-ended run refuses without an explicit `--max-cost`) on a
-  stopped/exited node.
+  by default; a codex, agy, or muse node gets a fresh session). Note the
+  distinction: `resume` continues a *paused* run in place, while
+  `start --continue` opens a *fresh* run (worktree restored — uncommitted
+  project files need `--clean`, and a budget-ended run refuses without an
+  explicit `--max-cost`) on a stopped/exited node.
 
 - **Worktree:** The node runs in a git worktree at
   `<repo>/.worktrees/<branch>/`. The user's repo is untouched. When done, from
@@ -643,9 +644,9 @@ Work the tree through the CLI — run it from the repo root, or name a branch
 positionally. Monitor with `fractal node list`/`status`/`activity`/`cost`, and
 `chat <branch> "<q>" --current` to ask a running agent without disrupting its
 loop — `--current` forks the live loop session (claude, grok, opencode, or omp);
-for codex and muse nodes ask via a fresh chat (omit `--current`) or continue one
-in place with `--session ... --resume`. The root auto-subscribes to its
-children's `outbox` but has no auto-sync, so poll its radio yourself —
+for codex, agy, and muse nodes ask via a fresh chat (omit `--current`) or
+continue one in place with `--session ... --resume`. The root auto-subscribes to
+its children's `outbox` but has no auto-sync, so poll its radio yourself —
 `fractal radio read --channel=inbox --unread` (its inbox) and
 `read --feed --unread` (children, one hop); the `messages`/`feed` listings
 survey metadata without consuming unread state, and your reads receipt as you,

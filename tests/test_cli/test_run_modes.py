@@ -218,7 +218,7 @@ SESSION=""
 PREV=""
 for ARG in "$@"; do
     case "$PREV" in
-        --session-id|--resume|-s|-r|--session) SESSION="$PREV $ARG"; break ;;
+        --session-id|--resume|-s|-r|--session|--conversation) SESSION="$PREV $ARG"; break ;;
     esac
     PREV="$ARG"
 done
@@ -354,6 +354,17 @@ time.sleep(600)
     fi
     printf '{"type":"result","session_id":"%s","total_cost_usd":%s,"num_turns":1,"duration_ms":1}\\n' \
         "$SID" "${STUB_COST:-0.001}"
+elif [[ "$SELF" == "agy" ]]; then
+    # agy: the prompt arrives on stdin as one stream-json user frame; the
+    # agent mints the conversation unless --conversation resumes one, and
+    # names it on the opening init event
+    PROMPT=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["message"]["content"], end="")')
+    printf '%s' "$PROMPT" > "$CAPTURE_DIR/prompt_$N.txt"
+    SID="${SESSION##* }"
+    [[ -n "$SID" ]] || SID=$(uuidgen | tr '[:upper:]' '[:lower:]')
+    printf '{"event":"init","conversation_id":"%s","init":{"permission_mode":"always-proceed"}}\\n' "$SID"
+    printf '{"event":"step_update","step_update":{"conversation_id":"%s","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"ok"}}\\n' "$SID"
+    printf '{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":"ok","num_turns":1}}\\n' "$SID"
 elif [[ "$SELF" == "grok" ]]; then
     # grok: the prompt is the positional after the '--' terminator; the
     # caller-minted session rides -s (fresh) or -r (resume) and echoes back
@@ -542,7 +553,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     # one recording stub, installed under every agent name
     bindir = root / 'bin'
     bindir.mkdir()
-    for name in ('claude', 'codex', 'grok', 'muse', 'opencode', 'omp'):
+    for name in ('claude', 'codex', 'agy', 'grok', 'muse', 'opencode', 'omp'):
         agent = bindir / name
         agent.write_text(_AGENT_STUB, encoding='utf-8')
         agent.chmod(0o755)
@@ -654,6 +665,7 @@ def test_continuous_reuses_one_session_and_detached_never_resumes(
 @pytest.mark.parametrize(
     argnames=('agent', 'resume_flag'),
     argvalues=[
+        ('agy', '--conversation '),
         ('grok', '-r '),
         ('muse', '--session-id '),
         ('opencode', '--session '),
@@ -670,10 +682,11 @@ def test_new_dialects_thread_sessions_through_the_loop(
     Drives the loop end to end over each new wire dialect: grok launches
     on a caller-minted ``-s`` id and the loop resumes it with ``-r``; muse
     launches on a caller-minted ``--session-id`` and the same flag re-enters
-    it; opencode and omp mint their own id on the first call (no session
-    flag) and the loop captures it off the stream and resumes it
-    (``--session`` for opencode, ``-r`` for omp). Both calls land under the
-    dialect's own agent name and carry one continuous session.
+    it; agy, opencode and omp mint their own id on the first call (no
+    session flag) and the loop captures it off the stream and resumes it
+    (``--conversation`` for agy, ``--session`` for opencode, ``-r`` for
+    omp). Both calls land under the dialect's own agent name and carry one
+    continuous session.
     """
     node = _make_node(
         repo=repo,
