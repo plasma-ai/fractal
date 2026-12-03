@@ -7,7 +7,7 @@ desc: |
   node's claude session reads, and when codex's in-turn error frames recover
   after a clean exit.
 created: 2026-07-21T05:04:16Z
-updated: 2026-10-24T04:34:08Z
+updated: 2026-12-03T01:43:34Z
 ---
 
 # features/agents/providers
@@ -18,9 +18,9 @@ updated: 2026-10-24T04:34:08Z
 
 ## Supported backends
 
-Six provider backends ship in `fractal/impl/`, one module per provider, each
+Seven provider backends ship in `fractal/impl/`, one module per provider, each
 registered in `fractal/core/agent.py` under its base command word: `claude`,
-`codex`, `grok`, `muse`, `opencode`, and `omp`. The base command is the
+`codex`, `agy`, `grok`, `muse`, `opencode`, and `omp`. The base command is the
 backend's identity everywhere: the executable word, the DB agent column, the
 session-map key, and the stem of the node's per-agent config directory (e.g.
 `.claude`).
@@ -36,11 +36,11 @@ backend needs LiteLLM token pricing (fatal at run start if the fetch fails), or,
 reporting its own cost, wants the table for what that figure misses
 (`wants_pricing`: claude and grok, whose run start refreshes a day-old table and
 only warns when the fetch fails), or records no spend at all (`records_cost`
-false: muse, whose stream carries no dollar figure, so every cost cap over it is
-refused); whether it accepts a hard per-step budget flag; whether its stream
-marks when the agent takes and hands off control (`reports_progress`: claude),
-which arms the no-progress watchdog; and whether it emits one result frame per
-step (opencode) rather than one terminal result per turn.
+false: agy and muse, whose streams carry no dollar figure, so every cost cap
+over them is refused); whether it accepts a hard per-step budget flag; whether
+its stream marks when the agent takes and hands off control (`reports_progress`:
+claude), which arms the no-progress watchdog; and whether it emits one result
+frame per step (opencode) rather than one terminal result per turn.
 
 ## The registry
 
@@ -69,8 +69,8 @@ that tree. See [[features/agents/extending]] for the full extension seam.
 A backend may list *provider routes* — alternate API endpoints beside the
 vendor-native one. An empty route list means the backend has no route axis;
 `None` always means the vendor-native endpoint. `claude` and `codex` each
-support one route, `openrouter`; `grok`, `muse`, `opencode`, and `omp` are
-route-less.
+support one route, `openrouter`; `agy`, `grok`, `muse`, `opencode`, and `omp`
+are route-less.
 
 The bound route is validated at the spawn verbs: asking for a route the backend
 does not list raises an error naming the supported routes. Both openrouter

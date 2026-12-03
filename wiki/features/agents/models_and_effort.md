@@ -6,7 +6,7 @@ desc: |
   the model its own configuration defaults to, and how the served model is
   recorded off the stream.
 created: 2026-07-21T05:04:16Z
-updated: 2026-10-24T04:34:08Z
+updated: 2026-12-03T01:43:34Z
 ---
 
 # features/agents/models_and_effort
@@ -39,6 +39,7 @@ Each backend translates the same two overrides into its own CLI dialect:
 | ---------- | ---------- | ----------------------------------- |
 | `claude`   | `--model`  | `--effort`                          |
 | `codex`    | `-m`       | `-c model_reasoning_effort="<lvl>"` |
+| `agy`      | `--model`  | `--effort`                          |
 | `grok`     | `-m`       | `--reasoning-effort`                |
 | `muse`     | `--model`  | `--reasoning-effort`                |
 | `opencode` | `-m`       | `--variant` (a model variant)       |
@@ -82,10 +83,11 @@ distinct model the stream names rides the launch's served-model record
 (`StreamResult.models`), which is what the loop's model-drop enforcement
 compares against a step's pin (see [[features/loop/steps|steps]]) — the row
 alone would read a substitution the stream recovered from as clean. Backends
-whose stream never names a served model (opencode) leave the record empty, which
-the drop check reads as unknown rather than as a match. Each backend resolves
-its configured model from its own vendor config, best-effort — an unreadable or
-malformed file simply names no model:
+whose stream never names a served model leave the record empty, which the drop
+check reads as unknown rather than as a match: opencode, and agy, whose init
+event echoes only the `--model` pin (it names the row's model, never a served
+one). Each backend resolves its configured model from its own vendor config,
+best-effort — an unreadable or malformed file simply names no model:
 
 - claude walks its settings chain (the node's own settings file, then the
   worktree's `.claude/settings.local.json` and `.claude/settings.json`, then the
@@ -99,6 +101,7 @@ malformed file simply names no model:
 - opencode reads the top-level model from its JSON config file.
 - omp reads its `config.yml` default once a YAML parser is available.
 - muse names no configured default.
+- agy names no configured default.
 
 The iteration row records the served model too: when every step's
 stream-reported model agrees, it wins over the config-seeded pin at the

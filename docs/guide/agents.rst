@@ -32,6 +32,12 @@ These backends ship built in:
      - ``openrouter``
      - no
      - no
+   * - ``agy``
+     - Antigravity CLI
+     - —
+     - —
+     - no
+     - no
    * - ``grok``
      - Grok Build CLI
      - ``config.toml``
@@ -81,8 +87,9 @@ the full key reference):
 ``provider``
    Provider route for the agent (``openrouter``). Unset means the
    vendor-native endpoint. Inherited from the nearest ancestor when
-   unset; backends with no route axis (``grok``, ``muse``, ``opencode``, ``omp``)
-   ignore the key entirely, so a routed ancestor never mis-routes them.
+   unset; backends with no route axis (``agy``, ``grok``, ``muse``,
+   ``opencode``, ``omp``) ignore the key entirely, so a routed ancestor never
+   mis-routes them.
 
 ``model``
    Model id, passed to the agent CLI's model flag. Default: none — the
@@ -154,6 +161,8 @@ Each backend spells the effort flag its own way; fractal translates:
      - ``--effort``
    * - ``codex``
      - ``-c model_reasoning_effort="<level>"``
+   * - ``agy``
+     - ``--effort``
    * - ``grok``
      - ``--reasoning-effort``
    * - ``muse``
@@ -242,6 +251,35 @@ instead. When an explicit model is configured, ``fractal node start`` runs a
 bounded probe invocation before the run, because some accounts reject models
 the pricing table can price — a rejection relays ``codex``'s own diagnostic.
 Supports the ``openrouter`` route.
+
+agy
+~~~
+
+Requires the ``agy`` binary (Antigravity CLI) installed and signed in: run
+``agy`` interactively once, or use a ``GEMINI_API_KEY`` with
+``modelProvider`` set to ``gemini``, or Application Default Credentials. agy
+runs on the user's own settings and conversations under ``~/.gemini`` and
+its login in the OS keyring, shared with interactive agy sessions. It has no
+variable that relocates them per node, so fractal sets no environment for
+it, and there is no per-node config file; node pins travel as flags. agy
+still reads the user's own ``settings.json``, so a deny rule or sandbox set
+there applies to nodes too. Each launch runs
+``agy --input-format stream-json --output-format stream-json`` and writes
+the prompt to standard input as one user frame, so a process listing shows
+the launch flags and the conversation id, never the prompt.
+``--dangerously-skip-permissions`` approves every tool call, and
+``--mode accept-edits`` keeps commands out of agy's own terminal sandbox,
+which its default ``auto`` mode applies on some accounts only: the same
+unattended posture as every other backend, with the worktree (not a
+sandbox) as the isolation boundary, so only launch agy nodes whose task you
+would trust unsupervised. agy mints the conversation id, ``--conversation``
+resumes it in place, and conversations cannot be forked. agy starts a new
+conversation when it cannot find the one a resume names, so a resumed step
+whose stream names another conversation fails, naming both. agy's stream
+carries token counts but no dollar figure, so steps record no cost, and
+every cost cap on an agy node is refused, as for muse (see `Costs`_). The
+stream never names the model that served, so a pinned agy step is never
+flagged for a model drop.
 
 grok
 ~~~~
@@ -340,7 +378,7 @@ possibly work:
 
 - under a cost cap, every token-priced step's effective model must be in
   the price table (the first gap names its step), and no step may run an
-  agent that records no dollar cost (``muse``);
+  agent that records no dollar cost (``agy``, ``muse``);
 - the agent binary must be on ``PATH``;
 - an ``openrouter``-routed node must have ``OPENROUTER_API_KEY`` set;
 - ``codex`` with an explicit model runs its acceptance probe, and a probe
@@ -454,8 +492,8 @@ From the user's point of view:
   stream; ``codex`` — and ``claude`` behind ``openrouter`` — are priced
   from token counts against the pricing cache
   (``~/.fractal/pricing.json``, LiteLLM's public price table, fetched at
-  run start and refreshed daily during long runs); ``muse`` reports no
-  dollar figure at all, so its steps record no cost.
+  run start and refreshed daily during long runs); ``agy`` and ``muse``
+  report no dollar figure at all, so their steps record no cost.
 - **Only claude enforces the per-step cap in-flight.** The loop enforces
   ``max_cost`` and ``max_iter_cost`` between launches for every backend,
   but ``max_step_cost`` is a hard limit only for ``claude``
@@ -464,13 +502,13 @@ From the user's point of view:
 - **A cost cap requires trackable spend.** On a token-priced or routed
   agent the model must be set and present in the pricing table, or the
   run aborts at preflight naming the step; a step file edited mid-run to
-  such a model fails at launch with a specific error. On ``muse``, which
-  records no dollar figure at all, every cost cap is refused: ``node init``,
-  ``node update`` and ``node config set`` refuse the cap, a capped node
-  cannot spawn a muse
-  child (its children must each set ``--max-cost``), ``node start`` refuses
-  a cap written into the config by hand, the run aborts at preflight on a
-  muse step, and a cap armed mid-run fails the next muse step at launch.
+  such a model fails at launch with a specific error. On ``agy`` and
+  ``muse``, which record no dollar figure at all, every cost cap is refused:
+  ``node init``, ``node update`` and ``node config set`` refuse the cap, a
+  capped node cannot spawn an agy or muse child (its children must each set
+  ``--max-cost``), ``node start`` refuses a cap written into the config by
+  hand, the run aborts at preflight on such a step, and a cap armed mid-run
+  fails the next such step at launch.
 
 Sessions and transcripts
 ------------------------
@@ -513,9 +551,9 @@ The reply's closing line shows the turn's own cost: a resumed or forked
 ``claude`` session's result figure counts on from the total Claude Code
 saved for the session, which the chat takes off as the loop does (``$?``
 when that total cannot be read).
-Because ``codex`` and ``muse`` cannot fork, ``--current`` and the forking
-``--session`` form fail on ``codex`` and ``muse`` nodes; continue such a
-thread with ``--session <id> --resume``.
+Because ``codex``, ``agy``, and ``muse`` cannot fork, ``--current`` and the
+forking ``--session`` form fail on their nodes; continue such a thread with
+``--session <id> --resume``.
 
 For direct inspection, each backend persists transcripts in its own
 layout:
@@ -531,6 +569,9 @@ layout:
        (under ``$CLAUDE_CONFIG_DIR`` when set)
    * - ``codex``
      - ``<node_dir>/.codex/sessions/<y>/<m>/<d>/rollout-*-<session>.jsonl``
+   * - ``agy``
+     - none — conversations are databases under
+       ``~/.gemini/antigravity-cli/conversations``
    * - ``grok``
      - ``<node_dir>/.grok/sessions/<encoded-worktree-path>/<session>/events.jsonl``
    * - ``omp``
@@ -551,7 +592,7 @@ Adding a backend
 A backend is one implementation module — invocation argv, stream parser,
 transcript layout, capability attributes — registered by name in the
 `fractal.core.agent` registry, alongside the built-in
-``fractal/impl/{claude,codex,grok,muse,opencode,omp}.py`` modules. An embedding
+``fractal/impl/{claude,codex,agy,grok,muse,opencode,omp}.py`` modules. An embedding
 application registers in process with `fractal.core.agent.register`; a
 tree can also carry an ``agents.py`` hook file in its root node's data
 directory, whose exported `fractal.core.agent.Agent` subclasses register

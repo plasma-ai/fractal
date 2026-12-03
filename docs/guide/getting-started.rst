@@ -88,9 +88,9 @@ Prerequisites
   needed to forward provider keys into an already-running tmux server; on
   older versions the loop's preflight reports the missing key instead.
 - **A provider CLI** — the agent command a node is configured with must be on
-  ``PATH``: ``claude`` (Claude Code), ``codex`` (Codex), ``grok`` (Grok
-  Build), ``muse`` (Muse), ``opencode`` (OpenCode), or ``omp`` (Oh My
-  Pi). See :doc:`/guide/agents`.
+  ``PATH``: ``claude`` (Claude Code), ``codex`` (Codex), ``agy``
+  (Antigravity), ``grok`` (Grok Build), ``muse`` (Muse), ``opencode``
+  (OpenCode), or ``omp`` (Oh My Pi). See :doc:`/guide/agents`.
 - **The ``wiki`` CLI** — from ``plasma-wiki``; ``fractal init`` shells out to
   it to scaffold the project wiki (and refuses when it cannot find it),
   ``fractal node init`` uses it to seed each node's memory wiki, and the
@@ -122,7 +122,8 @@ options:
 
 ``--agent`` (default: unset)
    The default agent command spawned nodes inherit: ``claude``, ``codex``,
-   ``grok``, ``muse``, ``opencode``, or ``omp``. An unknown name refuses at init.
+   ``agy``, ``grok``, ``muse``, ``opencode``, or ``omp``. An unknown name
+   refuses at init.
 
 ``--provider`` (default: the vendor-native endpoint)
    The default provider route spawned nodes inherit (e.g. ``openrouter``).
