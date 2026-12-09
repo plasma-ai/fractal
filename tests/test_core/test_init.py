@@ -3183,7 +3183,7 @@ def test_reinit_adopts_a_wiki_setting_only_on_an_empty_tree(
     if after is not None:
         _git(git_repo, 'mv', 'wiki', after)
         (git_repo / 'wiki').mkdir()
-        (git_repo / 'wiki' / 'theorem.md').write_text('# theorem\n', encoding='utf-8')
+        (git_repo / 'wiki' / 'overview.md').write_text('# overview\n', encoding='utf-8')
         settings.write_text(json.dumps({'wiki': after}), encoding='utf-8')
         _git(git_repo, 'add', '-f', 'wiki', '.fractal/.settings.json')
     else:

@@ -298,7 +298,7 @@ def _make_git_repo(path: pathlib.Path, *, wiki: str = 'wiki') -> pathlib.Path:
         corpus.mkdir()
         index = wiki_index.read_text(encoding='utf-8')
         (corpus / '_index.md').write_text(index, encoding='utf-8')
-        (corpus / 'theorem.md').write_text('# theorem\n', encoding='utf-8')
+        (corpus / 'overview.md').write_text('# overview\n', encoding='utf-8')
         tracked += ['.fractal/.settings.json', 'wiki']
     subprocess.run(
         ['git', 'add', *tracked],
