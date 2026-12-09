@@ -7,7 +7,7 @@ desc: |
   node's claude session reads, and when codex's in-turn error frames recover
   after a clean exit.
 created: 2026-07-21T05:04:16Z
-updated: 2026-10-24T04:34:08Z
+updated: 2026-12-09T00:56:02Z
 ---
 
 # features/agents/providers
@@ -108,9 +108,9 @@ as JSON, composed with a `claudeMdExcludes` list: the node file's own excludes,
 the user's files under the config home claude reads (`CLAUDE_CONFIG_DIR`, else
 `~/.claude`), then every such path in each directory from the worktree's parent
 up to `/`. The worktree's own files still load, since none of its paths sits
-above it. The node's file on disk is never rewritten (it is the station's or the
-operator's), and a node with no file of its own passes the excludes alone. So
-does a node whose file is not a JSON object, with a warning logged: claude
+above it. The node's file on disk is never rewritten (it is the template's or
+the operator's), and a node with no file of its own passes the excludes alone.
+So does a node whose file is not a JSON object, with a warning logged: claude
 itself runs without a settings file it cannot load, so the composition keeps
 that outcome rather than refusing the launch. Claude Code cannot exclude an
 organization's managed `CLAUDE.md`.

@@ -83,7 +83,7 @@ may include breaking changes, each listed under a Breaking heading.
   rely on them, such as an `apiKeyHelper` or a provider `env` in the user's
   settings, runs `fractal node config set user_settings=true` from the main
   checkout to opt the whole tree back in, or moves what nodes need into the
-  station's `agents/claude/settings.json`. Instructions a node needs belong in
+  template's `agents/claude/settings.json`. Instructions a node needs belong in
   the project's own `CLAUDE.md` or the node's charter.
 - `fractal node merge` refuses an untracked file under the project wiki, or in
   another wiki folder whose indexes it refreshes, naming the file (see Fixed):
@@ -239,23 +239,23 @@ may include breaking changes, each listed under a Breaking heading.
   warning into its body.
 - A template can include a shared file from anywhere in the repository: a Jinja
   include, import, or extends name with a leading `/`, such as
-  `{% include '/campaign/stations/DOCTRINE.md' %}`, names the file by its
-  repo-relative path, so several templates open with one committed text instead
-  of a copy each. The include statement is the declaration: `node init`,
-  `node diff`, and `node reseed` parse the template's sources without rendering
-  them, then read each named file at the template's commit from git, never from
-  disk, through the filters an archived template file passes, and parse those
-  files the same way, so a shared file may include another. A shared file
-  renders only inside the output that includes it; it never deploys into the
-  node and `--include`/`--exclude` cannot select it. The name must be literal: a
-  computed name refuses at render time, saying so. A `..` step, a `.git`,
-  `.fractal`, or `.worktrees` component, a credential-named file, a symlink, a
-  folder, a submodule, and a path the commit does not track refuse before any
-  worktree exists, naming the template, the source or shared file holding the
-  include, and the name. The node's `_template.toml` records each shared path
-  with the blob id read in a `[shared]` table, which `node diff` and
-  `node reseed` validate, and a `--values` sheet in the record's shape ignores
-  it like the record's other keys. The root-differs notice at init and at a
+  `{% include '/shared/PREAMBLE.md' %}`, names the file by its repo-relative
+  path, so several templates open with one committed text instead of a copy
+  each. The include statement is the declaration: `node init`, `node diff`, and
+  `node reseed` parse the template's sources without rendering them, then read
+  each named file at the template's commit from git, never from disk, through
+  the filters an archived template file passes, and parse those files the same
+  way, so a shared file may include another. A shared file renders only inside
+  the output that includes it; it never deploys into the node and
+  `--include`/`--exclude` cannot select it. The name must be literal: a computed
+  name refuses at render time, saying so. A `..` step, a `.git`, `.fractal`, or
+  `.worktrees` component, a credential-named file, a symlink, a folder, a
+  submodule, and a path the commit does not track refuse before any worktree
+  exists, naming the template, the source or shared file holding the include,
+  and the name. The node's `_template.toml` records each shared path with the
+  blob id read in a `[shared]` table, which `node diff` and `node reseed`
+  validate, and a `--values` sheet in the record's shape ignores it like the
+  record's other keys. The root-differs notice at init and at a
   `node reseed --template` re-point also compares each shared file's blob id
   with the root branch's copy, naming every one that differs. Reseed never
   rewrites `NODE.md`, so a shared file the charter includes reaches an existing
