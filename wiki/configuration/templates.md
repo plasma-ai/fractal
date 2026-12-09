@@ -6,7 +6,7 @@ desc: |
   the selected outputs, while recorded inputs support drift checks and
   explicit refreshes.
 created: 2026-09-01T05:13:44Z
-updated: 2026-09-01T05:13:44Z
+updated: 2026-12-09T00:56:02Z
 ---
 
 # configuration/templates
@@ -263,7 +263,7 @@ instead of a copy each:
 ```jinja
 ## Instructions
 
-{% include "/campaign/stations/DOCTRINE.md" %}
+{% include "/shared/PREAMBLE.md" %}
 {{ mission }}
 ```
 
@@ -301,7 +301,7 @@ include, and the name:
   difference (which committing would not fix).
 
 The names must be literal. A computed name, such as
-`{% include doctrine_path %}`, cannot be known before rendering, so the seed
+`{% include preamble_path %}`, cannot be known before rendering, so the seed
 cannot read its file; rendering then refuses a repo-rooted name the seed did not
 read, saying a repo-rooted include must name its file literally. A computed
 template-relative name still works, since the whole folder is in the snapshot.
@@ -326,7 +326,7 @@ maps each shared file's repo-relative path to the 40-hex blob id read:
 
 ```toml
 [shared]
-"campaign/stations/DOCTRINE.md" = "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+"shared/PREAMBLE.md" = "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
 ```
 
 The record's presence is what marks a node as seeded from a template. The record

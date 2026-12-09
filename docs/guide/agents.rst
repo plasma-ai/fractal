@@ -199,7 +199,7 @@ host. The model and effort defaults fractal records for a step read the
 same sources. A host whose nodes need the user's configuration (an
 ``apiKeyHelper`` or a provider ``env`` in the user's settings, say) sets
 the ``user_settings`` config key, which drops both flags (see
-:doc:`/configuration`), or moves what nodes need into the station's
+:doc:`/configuration`), or moves what nodes need into the template's
 ``agents/claude/settings.json``.
 
 ``claude`` reports its own USD spend; on a resumed session the figure

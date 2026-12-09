@@ -2380,49 +2380,49 @@ def test_init_template_shared_include_reads_the_template_commit(
     only the parent carries -- absent on the root -- draws no notice.
     """
     Node(git_repo).init(agent='claude', user=True)
-    _commit_template(git_repo, 'campaign', {'DOCTRINE.md': 'doctrine v1\n'})
+    _commit_template(git_repo, 'shared', {'PREAMBLE.md': 'preamble v1\n'})
     charter = (
-        '# station\n\n## Instructions\n\n'
-        "{% include '/campaign/DOCTRINE.md' %}\n"
+        '# worker\n\n## Instructions\n\n'
+        "{% include '/shared/PREAMBLE.md' %}\n"
         '## Completion Requirements\n\nDone.\n'
     )
     files = {'config.json': '{}\n', 'NODE.md': charter}
-    _commit_template(git_repo, 'templates/station', files)
-    station = f'{git_repo}/templates/station'
+    _commit_template(git_repo, 'templates/worker', files)
+    worker = f'{git_repo}/templates/worker'
     # a second template, on the root too, includes a file nobody has yet
-    files['NODE.md'] = charter.replace('DOCTRINE.md', 'DRAFT.md')
+    files['NODE.md'] = charter.replace('PREAMBLE.md', 'DRAFT.md')
     _commit_template(git_repo, 'templates/draft', files)
     # the parent forks here, then the root moves on with an unrelated file
     Node(git_repo).init(name='task')
     fork = _git(git_repo, 'rev-parse', 'main.task').stdout.strip()
     _commit_template(git_repo, 'notes', {'README.md': 'unrelated\n'})
     monkeypatch.setenv('_NODE', str(_node_dir(git_repo, 'main.task')))
-    output = Node(git_repo).init(name='quiet', template=station)
+    output = Node(git_repo).init(name='quiet', template=worker)
     assert 'Notice: template' not in output
     # the root then changes the shared file, and the disk carries an edit
-    _commit_template(git_repo, 'campaign', {'DOCTRINE.md': 'doctrine v2\n'})
-    doctrine = git_repo / 'campaign' / 'DOCTRINE.md'
-    doctrine.write_text('doctrine, uncommitted\n', encoding='utf-8')
-    output = Node(git_repo).init(name='loud', template=station)
+    _commit_template(git_repo, 'shared', {'PREAMBLE.md': 'preamble v2\n'})
+    preamble = git_repo / 'shared' / 'PREAMBLE.md'
+    preamble.write_text('preamble, uncommitted\n', encoding='utf-8')
+    output = Node(git_repo).init(name='loud', template=worker)
     assert (
-        "Notice: template 'templates/station' differs on the root branch"
-        " (differing shared files: 'campaign/DOCTRINE.md'); pass"
-        " --template=templates/station@main to read the root's copy."
+        "Notice: template 'templates/worker' differs on the root branch"
+        " (differing shared files: 'shared/PREAMBLE.md'); pass"
+        " --template=templates/worker@main to read the root's copy."
     ) in output
     loud_dir = _node_dir(git_repo, 'main.task.loud')
-    assert 'doctrine v1\n' in (loud_dir / 'NODE.md').read_text(encoding='utf-8')
+    assert 'preamble v1\n' in (loud_dir / 'NODE.md').read_text(encoding='utf-8')
     data = tomllib.loads((loud_dir / '_template.toml').read_text(encoding='utf-8'))
-    blob = _git(git_repo, 'rev-parse', f'{fork}:campaign/DOCTRINE.md').stdout.strip()
+    blob = _git(git_repo, 'rev-parse', f'{fork}:shared/PREAMBLE.md').stdout.strip()
     assert data['commit'] == fork
-    assert data['shared'] == {'campaign/DOCTRINE.md': blob}
+    assert data['shared'] == {'shared/PREAMBLE.md': blob}
     # @<root> reads the root's committed copy, with no notice
-    output = Node(git_repo).init(name='ref', template=f'{station}@main')
+    output = Node(git_repo).init(name='ref', template=f'{worker}@main')
     ref_dir = _node_dir(git_repo, 'main.task.ref')
-    assert 'doctrine v2\n' in (ref_dir / 'NODE.md').read_text(encoding='utf-8')
+    assert 'preamble v2\n' in (ref_dir / 'NODE.md').read_text(encoding='utf-8')
     assert 'Notice: template' not in output
     # a shared file only the parent commits is absent on the root: no notice
     worktree = git_repo / '.worktrees' / 'main.task'
-    _commit_template(worktree, 'campaign', {'DRAFT.md': 'draft v1\n'})
+    _commit_template(worktree, 'shared', {'DRAFT.md': 'draft v1\n'})
     output = Node(git_repo).init(name='draft', template=f'{git_repo}/templates/draft')
     draft_dir = _node_dir(git_repo, 'main.task.draft')
     assert 'draft v1\n' in (draft_dir / 'NODE.md').read_text(encoding='utf-8')
@@ -2434,10 +2434,10 @@ def test_init_template_shared_include_recurses_and_never_deploys(
 ) -> None:
     """A shared file may include another, and no shared file deploys.
 
-    The charter includes ``/campaign/DOCTRINE.md``, which includes
-    ``/campaign/RULES.md``; one step includes the rules directly, one
-    extends ``/campaign/BASE.md``, and one imports macros from
-    ``/campaign/MACROS.md``. All of them render with the spawn's inputs
+    The charter includes ``/shared/PREAMBLE.md``, which includes
+    ``/shared/RULES.md``; one step includes the rules directly, one
+    extends ``/shared/BASE.md``, and one imports macros from
+    ``/shared/MACROS.md``. All of them render with the spawn's inputs
     and land in the record with their blob ids, but none deploys into
     the node, and none is a selectable output -- an ``--include`` naming
     one matches nothing. An error inside a shared file names that file
@@ -2445,52 +2445,52 @@ def test_init_template_shared_include_recurses_and_never_deploys(
     """
     Node(git_repo).init(agent='claude', user=True)
     files = {
-        'DOCTRINE.md': "doctrine\n{% include '/campaign/RULES.md' %}",
+        'PREAMBLE.md': "preamble\n{% include '/shared/RULES.md' %}",
         'RULES.md': 'rules for {{ role }}\n',
         'BASE.md': '# base\n{% block body %}{% endblock %}\n',
         'MACROS.md': '{% macro hi(name) %}hi {{ name }}{% endmacro %}',
     }
-    _commit_template(git_repo, 'campaign', files)
+    _commit_template(git_repo, 'shared', files)
     charter = (
-        '# station\n\n## Instructions\n\n'
-        "{% include '/campaign/DOCTRINE.md' %}\n"
+        '# worker\n\n## Instructions\n\n'
+        "{% include '/shared/PREAMBLE.md' %}\n"
         '## Completion Requirements\n\nDone.\n'
     )
     files = {
         'config.json': '{}\n',
         'NODE.md': charter,
-        'steps/01-GO.md': "# go\n{% include '/campaign/RULES.md' %}",
+        'steps/01-GO.md': "# go\n{% include '/shared/RULES.md' %}",
         'steps/02-BASE.md': (
-            "{% extends '/campaign/BASE.md' %}{% block body %}x{% endblock %}"
+            "{% extends '/shared/BASE.md' %}{% block body %}x{% endblock %}"
         ),
         'steps/03-MACRO.md': (
-            "# macro\n{% import '/campaign/MACROS.md' as m %}{{ m.hi('y') }}\n"
+            "# macro\n{% import '/shared/MACROS.md' as m %}{{ m.hi('y') }}\n"
         ),
     }
-    sha = _commit_template(git_repo, 'templates/station', files)
-    station = f'{git_repo}/templates/station'
+    sha = _commit_template(git_repo, 'templates/worker', files)
+    worker = f'{git_repo}/templates/worker'
     # a missing input inside a shared file names the file by its repo path
     with pytest.raises(
         ValueError,
-        match=r"Template file campaign/RULES\.md:1: 'role' is undefined",
+        match=r"Template file shared/RULES\.md:1: 'role' is undefined",
     ) as refused:
-        Node(git_repo).init(name='task', template=station)
-    assert 'templates/station//' not in str(refused.value)
+        Node(git_repo).init(name='task', template=worker)
+    assert 'templates/worker//' not in str(refused.value)
     # a shared file is source, never a selectable output
     with pytest.raises(
         ValueError,
-        match=r"matches nothing in the template: '/campaign/RULES\.md'",
+        match=r"matches nothing in the template: '/shared/RULES\.md'",
     ):
         Node(git_repo).init(
             name='task',
-            template=station,
-            include=['/campaign/RULES.md'],
+            template=worker,
+            include=['/shared/RULES.md'],
             sets=['role="scout"'],
         )
-    Node(git_repo).init(name='task', template=station, sets=['role="scout"'])
+    Node(git_repo).init(name='task', template=worker, sets=['role="scout"'])
     node_dir = _node_dir(git_repo, 'main.task')
     charter = (node_dir / 'NODE.md').read_text(encoding='utf-8')
-    assert 'doctrine\nrules for scout\n' in charter
+    assert 'preamble\nrules for scout\n' in charter
     steps = {
         name: (node_dir / 'steps' / name).read_text(encoding='utf-8')
         for name in ('01-GO.md', '02-BASE.md', '03-MACRO.md')
@@ -2501,15 +2501,15 @@ def test_init_template_shared_include_recurses_and_never_deploys(
         '03-MACRO.md': '# macro\nhi y\n',
     }
     data = tomllib.loads((node_dir / '_template.toml').read_text(encoding='utf-8'))
-    shared = ('DOCTRINE.md', 'RULES.md', 'BASE.md', 'MACROS.md')
-    relpaths = [f'campaign/{name}' for name in shared]
+    shared = ('PREAMBLE.md', 'RULES.md', 'BASE.md', 'MACROS.md')
+    relpaths = [f'shared/{name}' for name in shared]
     assert data['shared'] == {
         relpath: _git(git_repo, 'rev-parse', f'{sha}:{relpath}').stdout.strip()
         for relpath in relpaths
     }
     # no shared file reaches the node data directory
     deployed = {entry.name for entry in node_dir.rglob('*')}
-    assert not deployed & {'campaign', *shared}
+    assert not deployed & {'shared', *shared}
 
 
 def test_init_template_shared_include_cycle_reads_each_file_once(
@@ -2524,24 +2524,24 @@ def test_init_template_shared_include_cycle_reads_each_file_once(
     """
     Node(git_repo).init(agent='claude', user=True)
     files = {
-        'A.md': "A{% if deep %}{% include '/campaign/B.md' %}{% endif %}",
-        'B.md': "{% include '/campaign/A.md' %}",
+        'A.md': "A{% if deep %}{% include '/shared/B.md' %}{% endif %}",
+        'B.md': "{% include '/shared/A.md' %}",
     }
-    _commit_template(git_repo, 'campaign', files)
+    _commit_template(git_repo, 'shared', files)
     charter = (
-        '# station\n\n## Instructions\n\n'
-        "{% include '/campaign/A.md' %}\n"
+        '# worker\n\n## Instructions\n\n'
+        "{% include '/shared/A.md' %}\n"
         '## Completion Requirements\n\nDone.\n'
     )
     files = {'config.json': '{}\n', 'NODE.md': charter}
-    _commit_template(git_repo, 'templates/station', files)
-    station = f'{git_repo}/templates/station'
-    Node(git_repo).init(name='task', template=station, sets=['deep=false'])
+    _commit_template(git_repo, 'templates/worker', files)
+    worker = f'{git_repo}/templates/worker'
+    Node(git_repo).init(name='task', template=worker, sets=['deep=false'])
     node_dir = _node_dir(git_repo, 'main.task')
     charter = (node_dir / 'NODE.md').read_text(encoding='utf-8')
     assert '## Instructions\n\nA\n## Completion' in charter
     data = tomllib.loads((node_dir / '_template.toml').read_text(encoding='utf-8'))
-    assert set(data['shared']) == {'campaign/A.md', 'campaign/B.md'}
+    assert set(data['shared']) == {'shared/A.md', 'shared/B.md'}
 
 
 def test_init_template_validates_rendered_step_settings(

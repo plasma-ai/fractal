@@ -112,8 +112,8 @@ continue (a continue re-arms the cap at start, not init).
 **Template authoring** — put prose and Jinja expressions in `NODE.md`, steps,
 and included fragments such as `_partials/foundations.md`. Includes read the
 same committed template bundle; to share one file across templates, include it
-by a literal name from the repo root (`{% include '/campaign/DOCTRINE.md' %}`):
-it reads at the template's commit and never deploys. Values are data: strings
+by a literal name from the repo root (`{% include '/shared/PREAMBLE.md' %}`): it
+reads at the template's commit and never deploys. Values are data: strings
 containing `{{...}}` are never rendered again, and `$VAR` stays for runtime
 rendering. The template's `_template.toml` supplies defaults; the node's
 generated `_template.toml` records complete inputs, the source commit, and each
