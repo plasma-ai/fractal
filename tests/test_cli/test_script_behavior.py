@@ -7610,7 +7610,7 @@ def _init_tree(root: pathlib.Path, *, wiki: str = 'wiki') -> pathlib.Path:
         corpus.mkdir()
         index = (wiki_dir / '_index.md').read_text(encoding='utf-8')
         (corpus / '_index.md').write_text(index, encoding='utf-8')
-        (corpus / 'theorem.md').write_text('# theorem\n', encoding='utf-8')
+        (corpus / 'overview.md').write_text('# overview\n', encoding='utf-8')
     _git(root, 'add', '-A')
     _git(root, 'commit', '-m', 'init')
     assert _run(root, 'init').returncode == 0
