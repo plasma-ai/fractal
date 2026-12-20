@@ -3,6 +3,9 @@
 Each stream is a copy of a live agent capture, its session id written as
 ``@SESSION@`` for a test to fill in:
 
+- ``agy_tool`` (Antigravity CLI 1.6.1, ``stream-json``): one ``run_command``
+  step emits ACTIVE and DONE, then the reply arrives in two deltas. The
+  working directory reads ``/work`` and the tools list is abbreviated.
 - ``claude_background_wait`` (claude 2.1.300, trimmed ``stream-json``): the
   agent backgrounds a command and ends its turn, its result on line 18;
   claude waits, then wakes it on the task's notice for a new reply (from

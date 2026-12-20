@@ -403,6 +403,13 @@ class StreamParser:
         self.budget_stopped: bool = False
         self.errors: list[str] = []  # stream-borne errors, settled by finalization
 
+    def bind(self: StreamParser, process: subprocess.Popen) -> None:
+        """Bind launch facts before the first frame can stamp a session.
+
+        Parsers may be created before or after spawn. The driver binds
+        the process once before feeding lines from a live launch.
+        """
+
     def feed(self: StreamParser, line: str) -> list[StreamEvent]:
         """Parse one stdout line into normalized events. Hook for backends."""
         raise AbstractMethodError(self)
@@ -881,6 +888,8 @@ class Agent:
         # fresh parser per call; state accumulates for attribution after draining
         parser = self.parser(model=model)
         parser.baseline = baseline
+        if process is not None:
+            parser.bind(process)
 
         def frames() -> Iterable[list[StreamEvent]]:
             for line in lines:

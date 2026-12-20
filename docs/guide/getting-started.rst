@@ -237,9 +237,10 @@ without tmux; ``--tmux`` forces and re-records a tmux launch.
 
 .. warning::
 
-   Nodes run their agents with elevated permissions by design (e.g. Claude
-   Code's ``bypassPermissions``, Codex's ``danger-full-access``). Only launch
-   tasks you trust with your repository and machine.
+   Most nodes run their agents with elevated permissions (e.g. Claude
+   Code's ``bypassPermissions``, Codex's ``danger-full-access``). Antigravity
+   uses your agy permission and sandbox settings. Only launch tasks you
+   trust with your repository and machine.
 
 Watching it run
 ---------------

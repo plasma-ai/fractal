@@ -64,10 +64,10 @@ These backends ship built in:
      - no
 
 Each backend keeps a per-node config directory at ``<node_dir>/.<name>/``
-(``.claude``, ``.codex``, ...) holding the config file above, seeded at
-``fractal node init`` — a child inherits its parent's live copy, falling
-back to the package seed. Editing that file steers the agent's own
-settings (permissions, default model) for this node only. The agent's
+(``.claude``, ``.codex``, ...). Where the table names a config file,
+``fractal node init`` seeds it from the parent's live copy, falling back to
+the package seed. Editing that file steers the agent's own settings
+(permissions, default model) for this node only. The agent's
 stderr from the latest launch streams to ``<node_dir>/<name>.err``, with
 durable per-failure snapshots under ``<node_dir>/tmp/err/``.
 
@@ -93,15 +93,15 @@ the full key reference):
 
 ``model``
    Model id, passed to the agent CLI's model flag. Default: none — the
-   agent then runs on its own config-file default (fractal records that
-   model on the step row but does not pass it on the command line). A
+   agent then runs on its own default (fractal records that model on the
+   step row when known but does not pass it on the command line). A
    routed ``claude`` is the exception: see the openrouter route below.
 
-   A pin is honored or the step fails loudly. The stream driver records
-   every model the agent's stream names; when a completed launch's record
-   does not carry the pin (a gateway slug such as ``anthropic/<id>``, a
-   bare-word alias such as ``opus``, and a dated snapshot all match the
-   id they resolve to — a truncation, variant suffix, or version bump
+   Fractal checks a pin when the backend can identify the model that
+   served the step. The driver records each such model. When a completed
+   launch's record does not carry the pin (a gateway slug such as
+   ``anthropic/<id>``, a bare-word alias such as ``opus``, and a dated snapshot
+   all match the id they resolve to — a truncation, variant suffix, or version bump
    does not), the loop prints ``WARNING: model drop on <step> — pinned
    <model> but <served> served the step``, records a ``model_drop`` event
    with the step's lineage, marks the attempt's step row ``model drop
@@ -255,31 +255,35 @@ Supports the ``openrouter`` route.
 agy
 ~~~
 
-Requires the ``agy`` binary (Antigravity CLI) installed and signed in: run
-``agy`` interactively once, or use a ``GEMINI_API_KEY`` with
-``modelProvider`` set to ``gemini``, or Application Default Credentials. agy
-runs on the user's own settings and conversations under ``~/.gemini`` and
-its login in the OS keyring, shared with interactive agy sessions. It has no
-variable that relocates them per node, so fractal sets no environment for
-it, and there is no per-node config file; node pins travel as flags. agy
-still reads the user's own ``settings.json``, so a deny rule or sandbox set
-there applies to nodes too. Each launch runs
-``agy --input-format stream-json --output-format stream-json`` and writes
-the prompt to standard input as one user frame, so a process listing shows
-the launch flags and the conversation id, never the prompt.
-``--dangerously-skip-permissions`` approves every tool call, and
-``--mode accept-edits`` keeps commands out of agy's own terminal sandbox,
-which its default ``auto`` mode applies on some accounts only: the same
-unattended posture as every other backend, with the worktree (not a
-sandbox) as the isolation boundary, so only launch agy nodes whose task you
-would trust unsupervised. agy mints the conversation id, ``--conversation``
-resumes it in place, and conversations cannot be forked. agy starts a new
-conversation when it cannot find the one a resume names, so a resumed step
-whose stream names another conversation fails, naming both. agy's stream
-carries token counts but no dollar figure, so steps record no cost, and
-every cost cap on an agy node is refused, as for muse (see `Costs`_). The
-stream never names the model that served, so a pinned agy step is never
-flagged for a model drop.
+Use Antigravity CLI 1.5.20 or newer. Run ``agy`` interactively once to
+sign in. Nodes share your agy settings and conversations under
+``~/.gemini``. There is no per-node config file. For API key
+authentication, set ``modelProvider`` to ``gemini`` and export
+``GEMINI_API_KEY``. For Application Default Credentials, set
+``AGY_ADC_AUTH=true``. With an existing tmux server, make sure the
+variables are set in its environment or use ``fractal node start --headless``
+to inherit them from the launching shell.
+
+Fractal leaves permissions, execution mode and sandbox settings to agy.
+A worktree separates branches and imposes no access controls. Check
+your agy settings before launching unattended work. A tool that needs
+approval can be skipped even when the turn succeeds. Look in
+``<node_dir>/agy.err`` for the denial and grant only the access the task
+needs.
+
+Each invocation sends one user frame on standard input with
+``--input-format stream-json --output-format stream-json``. The prompt
+stays off the command line. ``--disable-slash-commands`` keeps a leading
+slash literal. agy creates the conversation and ``--conversation`` resumes
+it in place. Headless sessions cannot be forked. A missing conversation,
+a different conversation id or a stream that ends without a result fails
+the step. A retry keeps the requested id.
+
+The stream echoes the model flag without identifying the model that
+served the step. Fractal records the pin when set and cannot verify a
+model change from that echo. Token counts are cumulative and carry no
+dollar amount. Steps record no cost and dollar caps are refused (see
+`Costs`_). Use time or iteration limits instead.
 
 grok
 ~~~~
@@ -309,13 +313,11 @@ There is no per-node config file; node pins travel as flags. Runs
 headlessly as
 ``muse exec --json --yolo``: ``--yolo`` disables approval and muse's
 own sandbox and trusts the worktree, so every tool call is
-auto-approved — the same unattended posture as every other backend,
-with the worktree (not a sandbox) as the isolation boundary, so only
-launch muse nodes whose task you would trust unsupervised, preferably
-on a sandboxed or disposable host. Fractal mints the session id and
-stamps it on the step row; ``muse exec --session-id`` adopts it, and a
-later exec with the same id resumes the session in place. ``muse``
-sessions cannot be forked — resume them in place instead. muse's
+auto-approved. Only launch muse nodes whose task you would trust
+unsupervised, preferably on a sandboxed or disposable host.
+Fractal mints the session id and stamps it on the step row.
+``muse exec --session-id`` adopts it, and a later exec with the same id
+resumes the session in place. ``muse`` sessions cannot be forked. Its
 stream carries per-model token totals but no dollar figure (the totals
 ride the session transcript; the ledger has no token column and persists
 none of them), so steps record no cost. That matches a subscription
@@ -570,8 +572,8 @@ layout:
    * - ``codex``
      - ``<node_dir>/.codex/sessions/<y>/<m>/<d>/rollout-*-<session>.jsonl``
    * - ``agy``
-     - none — conversations are databases under
-       ``~/.gemini/antigravity-cli/conversations``
+     - ``~/.gemini/antigravity-cli/brain/<session>/.system_generated/logs/transcript.jsonl``
+       (only for conversations recorded for this node)
    * - ``grok``
      - ``<node_dir>/.grok/sessions/<encoded-worktree-path>/<session>/events.jsonl``
    * - ``omp``

@@ -24,8 +24,7 @@ _NO_FORK = (
 )
 
 # the conversation each resume launch asked for, keyed by its live process --
-# an entry dies with the Popen, so a stream abandoned before finish_stream
-# leaks nothing
+# an entry dies with the Popen even if no parser ever binds to it
 _RESUMED: weakref.WeakKeyDictionary[subprocess.Popen, str] = weakref.WeakKeyDictionary()
 
 
@@ -49,12 +48,17 @@ class AgyParser(StreamParser):
         self._started = time.monotonic()
         # a tool step reports ACTIVE then DONE under one index; name it once
         self._tools: set[int] = set()
+        self._resumed: Optional[str] = None
+
+    def bind(self: AgyParser, process: subprocess.Popen) -> None:
+        """Bind the requested conversation before recording the first id."""
+        self._resumed = _RESUMED.get(process)
 
     def feed(self: AgyParser, line: str) -> list[StreamEvent]:
         """Parse one agy NDJSON event line into normalized events."""
         # tolerate blank, malformed, and non-object lines (wire noise)
         line = line.strip()
-        if not line:
+        if self.final or not line:
             return []
         try:
             event = json.loads(line)
@@ -78,6 +82,9 @@ class AgyParser(StreamParser):
                 self.model = model
             events += self._capture(event.get('conversation_id'))
         elif event_type == 'step_update':
+            events += self._capture(payload.get('conversation_id'))
+            if self.errors:
+                return events
             step_type = payload.get('step_type')
             # assistant text streams as deltas: ACTIVE fragments, then the
             # DONE fragment, which together make the reply
@@ -103,43 +110,55 @@ class AgyParser(StreamParser):
         # the result event alone ends the run, and anything but SUCCESS fails
         # the step naming the reason; no event carries a USD figure
         elif event_type == 'result':
-            # one result closes the run; a duplicate is wire noise
-            if self.final:
-                return events
             self.final = True
-            events += self._capture(payload.get('conversation_id'))
-            wall = time.monotonic() - self._started
             status = payload.get('status')
             if status == 'SUCCESS':
-                events.append(
-                    StreamEvent(kind='result', cost=None, final=True, duration=wall)
-                )
+                events += self._capture(payload.get('conversation_id'))
+                if self.session is None and not self.errors:
+                    events += self._error('agy reported no conversation id')
             else:
+                # a missing conversation echoes the rejected id on its
+                # error result, without ever opening that session
                 detail = (
                     payload.get('error')
                     or payload.get('finished_reason')
                     or status
                     or 'agy run failed'
                 )
-                self.errors.append(str(detail))
-                events.append(StreamEvent(kind='error', message=str(detail)))
-                events.append(
-                    StreamEvent(
-                        kind='result',
-                        cost=None,
-                        final=True,
-                        duration=wall,
-                        failed=True,
-                    )
+                events += self._error(str(detail))
+            events.append(
+                StreamEvent(
+                    kind='result',
+                    cost=None,
+                    final=True,
+                    duration=time.monotonic() - self._started,
+                    failed=bool(self.errors),
                 )
+            )
         return events
 
     def _capture(self: AgyParser, session: Any) -> list[StreamEvent]:
-        """Capture the run's conversation as its session, once."""
-        if self.session is not None or not isinstance(session, str) or not session:
+        """Publish one conversation, only if it agrees with the launch."""
+        if self.errors or not isinstance(session, str) or not session.strip():
+            return []
+        # the first session event immediately steers retries and chat
+        if self._resumed is not None and session != self._resumed:
+            return self._error(
+                f'agy did not resume conversation {self._resumed} (it ran {session})'
+            )
+        if self.session is not None:
+            if self.session != session:
+                return self._error(
+                    f'agy changed conversation from {self.session} to {session}'
+                )
             return []
         self.session = session
         return [StreamEvent(kind='session', session=session, model=self.model)]
+
+    def _error(self: AgyParser, detail: str) -> list[StreamEvent]:
+        """Record the failure for the driver and report it to live readers."""
+        self.errors.append(detail)
+        return [StreamEvent(kind='error', message=detail)]
 
 
 class AgyAgent(Agent):
@@ -186,12 +205,9 @@ class AgyAgent(Agent):
         # its one turn, and exits once stdin closes
         argv = [*self.parts, '--input-format', 'stream-json']
         argv += ['--output-format', 'stream-json']
-        # --dangerously-skip-permissions is the unattended posture of every
-        # backend (an approval prompt would hang a headless loop); accept-edits
-        # pins the mode that keeps commands out of agy's own sandbox, which its
-        # default auto mode applies on some accounts only, leaving the
-        # worktree as the isolation boundary (see README)
-        argv += ['--dangerously-skip-permissions', '--mode', 'accept-edits']
+        # send slash-leading prompts literally, without command or skill
+        # expansion; leave permissions and sandbox policy to agy
+        argv += ['--disable-slash-commands']
         if model:
             argv += ['--model', model]
         if effort:
@@ -216,13 +232,7 @@ class AgyAgent(Agent):
         invocation: Invocation,
         **kwargs: Any,
     ) -> subprocess.Popen:
-        """Record the conversation a resume asks for, then spawn agy.
-
-        agy runs a resume whose conversation it cannot find in a new one,
-        so the finish checks the stream's conversation against this record.
-        A host override of ``_spawn`` must delegate here, or the check is
-        skipped.
-        """
+        """Keep the requested conversation with its process for the parser."""
         process = super()._spawn(invocation, **kwargs)
         if invocation.mode == 'resume' and invocation.session is not None:
             _RESUMED[process] = invocation.session
@@ -233,24 +243,23 @@ class AgyAgent(Agent):
         parser: StreamParser,
         process: Optional[subprocess.Popen],
     ) -> list[StreamEvent]:
-        """Fail a resume that agy ran in a different conversation.
-
-        An id agy cannot find starts a new conversation with only a stderr
-        warning, so the step would otherwise run without its context.
-        """
+        """Require a terminal result on a clean exit."""
         events = parser.finish()
-        resumed = _RESUMED.pop(process, None) if process is not None else None
-        if resumed is None or parser.session in (None, resumed):
+        # a nonzero exit carries its own diagnostic and includes cancellation
+        if parser.final or (process is not None and process.returncode != 0):
             return events
-        detail = f'agy did not resume conversation {resumed} (it ran {parser.session})'
+        detail = 'agy stream ended with no result'
         parser.errors.append(detail)
         return [*events, StreamEvent(kind='error', message=detail)]
 
     def _transcript(self: AgyAgent, session: str) -> Optional[pathlib.Path]:
-        """Return ``None``: agy persists conversations in SQLite, not files.
-
-        Each conversation is a database under
-        ``~/.gemini/antigravity-cli/conversations``, so there is no growing
-        file to poll -- ``transcript()`` degrades to ``exists: False``.
-        """
+        """Defer the shared conversation directory to the ownership check."""
         return None
+
+    def _transcript_fallback(
+        self: AgyAgent,
+        session: str,
+    ) -> Optional[pathlib.Path]:
+        """Return the transcript agy writes beside the conversation's artifacts."""
+        brain = pathlib.Path.home() / '.gemini' / 'antigravity-cli' / 'brain'
+        return brain / session / '.system_generated' / 'logs' / 'transcript.jsonl'

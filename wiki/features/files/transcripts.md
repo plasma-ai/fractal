@@ -4,7 +4,7 @@ desc: |
   Per-agent transcript resolution: the sessions facade, the provider-owned
   transcript layout, and the ownership-gated fallback discovery.
 created: 2026-07-21T04:45:55Z
-updated: 2026-07-21T04:51:52Z
+updated: 2026-12-20T01:32:36Z
 ---
 
 # features/files/transcripts
@@ -44,7 +44,10 @@ Edge semantics:
   relocated transcript — but only behind an ownership gate: the session must be
   recorded for *this node* in the central database. An ungated search would
   serve any session of the OS user, from any project. The gate is checked
-  lazily, paid only on an expected-path miss.
+  lazily, paid only on an expected-path miss. The agy backend always goes
+  through this gate because the user's `~/.gemini/antigravity-cli/brain` holds
+  every project's conversations. The log under each id is
+  `.system_generated/logs/transcript.jsonl`.
 - Content decodes leniently: the file grows while the session runs, so a poll
   racing a write can catch a torn multi-byte tail — a transient, self-healing
   condition that must not fail the fetch.

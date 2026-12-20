@@ -711,7 +711,14 @@ def test_new_dialects_thread_sessions_through_the_loop(
     else:
         # agent-minted on the first call, captured and resumed by id
         assert calls[1]['session'] == ''
-        assert calls[2]['session'].startswith(resume_flag)
+        sessions = _query_column(
+            node['worktree'],
+            f"SELECT session FROM steps WHERE node = 'main.dial_{agent}' ORDER BY step_id",
+        )
+        assert len(sessions) == 2
+        assert sessions[0]
+        assert sessions[0] == sessions[1]
+        assert calls[2]['session'] == f'{resume_flag}{sessions[0]}'
 
 
 def test_effort_rides_frontmatter_over_the_node_default(repo: dict) -> None:

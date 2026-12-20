@@ -5,7 +5,7 @@ desc: |
   agent subclass declares its capabilities and overrides the private hooks,
   registered in the core agent module or injected from outside the package.
 created: 2026-07-21T05:04:16Z
-updated: 2026-10-27T18:23:53Z
+updated: 2026-12-20T01:32:36Z
 ---
 
 # features/agents/extending
@@ -36,8 +36,11 @@ delegates to its private hook, which the subclass implements:
   invocation's standard-input text for a provider that reads it there, which
   keeps it off the process command line;
 - the parser is a stream-parser subclass fed the subprocess's output line by
-  line, emitting typed stream events (session, cost, actions); a backend may
-  swap parsers per route;
+  line, emitting typed stream events (session, cost, actions). A backend may
+  swap parsers per route. Both the stream driver and the TUI call
+  `parser.bind(process)` before the first line of a live launch so a parser can
+  check the requested session before publishing an id. The agy parser uses the
+  id its spawn hook stored against that process;
 - the spawn hook creates the process, feeding the invocation's standard-input
   text from an unlinked temporary file, never a pipe: claude gives up on a
   standard input that has no data within three seconds, and a file holds the

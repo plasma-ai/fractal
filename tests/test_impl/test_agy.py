@@ -6,11 +6,11 @@ the opening ``init`` event, text on ``agent_response`` step deltas, tool
 names on ``tool`` steps, and the authoritative ``result`` close, never a USD
 figure -- the stream-json argv builder with the prompt as a stdin user
 frame, the check that a resume stayed in its conversation, and the
-database-only conversation storage degrading ``transcript()``. Stream-level
+ownership-gated transcript under the shared agy home. Stream-level
 cases drive the base ``Agent.stream`` driver against a real node ledger.
 
-The frames follow Google's documented headless format (Antigravity CLI
-1.5.22); they are not yet verified against a live CLI.
+The tool run replays an Antigravity CLI 1.6.1 capture. Synthetic frames
+cover the other outcomes and malformed streams.
 """
 
 from __future__ import annotations
@@ -25,7 +25,9 @@ import pytest
 
 from fractal.cli.utils import StreamRenderer
 from fractal.core.node import Node
+from fractal.exceptions import AgentStreamError
 from fractal.impl.agy import AgyAgent, AgyParser
+from tests.streams import agy_tool
 
 __all__ = [
     'test_capability_flags_report_provider_facts_agy',
@@ -38,12 +40,15 @@ __all__ = [
     'test_events_render_through_the_production_renderer_agy',
     'test_stream_records_session_and_model_without_cost_agy',
     'test_stream_detached_keeps_session_unpersisted_agy',
+    'test_stream_replays_a_captured_tool_run_agy',
+    'test_stream_refuses_an_incomplete_turn_agy',
     'test_stream_fails_on_a_failed_result_agy',
+    'test_missing_conversation_never_opens_a_session',
     'test_invocation_modes_build_the_pinned_argv_agy',
     'test_invocation_feeds_the_prompt_as_a_stdin_frame',
     'test_invocation_fork_refuses_agy',
     'test_stream_fails_a_resume_run_in_another_conversation',
-    'test_transcript_reports_no_conversation_file',
+    'test_transcript_serves_only_sessions_recorded_for_the_node_agy',
 ]
 
 # agy mints uuid conversation ids
@@ -175,30 +180,13 @@ def test_parser_maps_the_stream_protocol_agy() -> None:
     assert parser.cost is None
 
 
-@pytest.mark.parametrize(
-    argnames=('frames', 'kinds'),
-    argvalues=[
-        pytest.param(
-            [_init(), _result(session=_REPLACEMENT)],
-            ['session', 'result'],
-            id='init-names-it',
-        ),
-        # a run whose init names no conversation takes the result's
-        pytest.param(
-            [_init(session=''), _result()],
-            ['session', 'result'],
-            id='result-fallback',
-        ),
-    ],
-)
-def test_parser_captures_the_session_once(
-    frames: list[dict[str, Any]],
-    kinds: list[str],
-) -> None:
-    """The first named conversation is the session; later ones change nothing."""
+@pytest.mark.parametrize('session', [_SESSION, ''], ids=['init', 'result-fallback'])
+def test_parser_captures_the_session_once(session: str) -> None:
+    """A run whose init names no conversation takes the result's."""
     parser = AgyParser()
+    frames = [_init(session=session), _result()]
     events = [event for line in _lines(frames) for event in parser.feed(line)]
-    assert [event.kind for event in events] == kinds
+    assert [event.kind for event in events] == ['session', 'result']
     assert parser.session == _SESSION
 
 
@@ -341,6 +329,52 @@ def test_stream_detached_keeps_session_unpersisted_agy(node_with_db: Node) -> No
     assert node.sessions.get('agy') is None
 
 
+def test_stream_replays_a_captured_tool_run_agy(node_with_db: Node) -> None:
+    """A real run shows the command once, then the reply across two deltas."""
+    backend = AgyAgent(node_with_db, 'agy')
+    capture = [line.replace('@SESSION@', _SESSION) for line in agy_tool]
+    events = []
+    result = backend.stream(capture, render=events.append)
+    assert [event.tool for event in events if event.kind == 'tool'] == ['run_command']
+    assert (
+        ''.join(event.text for event in events if event.kind == 'text') == 'marigold\n'
+    )
+    assert result.session == _SESSION
+    assert result.final is True
+    assert result.cost is None
+
+
+@pytest.mark.parametrize(
+    argnames=('frames', 'error'),
+    argvalues=[
+        pytest.param([], 'no result', id='empty'),
+        pytest.param([_init(), _step('user_input')], 'no result', id='truncated'),
+        pytest.param([_result(session='')], 'no conversation', id='missing-id'),
+        pytest.param(
+            [_init(), _step('user_input', conversation_id=_REPLACEMENT), _result()],
+            f'{_SESSION}.*{_REPLACEMENT}',
+            id='different-step',
+        ),
+        pytest.param(
+            [_init(), _result(session=_REPLACEMENT)],
+            f'{_SESSION}.*{_REPLACEMENT}',
+            id='different-result',
+        ),
+    ],
+)
+def test_stream_refuses_an_incomplete_turn_agy(
+    node_with_db: Node,
+    frames: list[dict[str, Any]],
+    error: str,
+) -> None:
+    """A clean exit alone cannot confirm the turn or its conversation."""
+    events = []
+    with pytest.raises(AgentStreamError, match=error):
+        AgyAgent(node_with_db, 'agy').stream(_lines(frames), render=events.append)
+    assert any(event.kind == 'error' for event in events)
+    assert not any(event.kind == 'result' and not event.failed for event in events)
+
+
 def test_stream_fails_on_a_failed_result_agy(node_with_db: Node) -> None:
     """A failed result fails the step even after a fully drained stdout."""
     backend = AgyAgent(node_with_db, 'agy')
@@ -349,6 +383,17 @@ def test_stream_fails_on_a_failed_result_agy(node_with_db: Node) -> None:
         RuntimeError, match='agy reported an error: authentication required'
     ):
         backend.stream(_lines(frames))
+
+
+def test_missing_conversation_never_opens_a_session(node_with_db: Node) -> None:
+    """A rejected resume echoes the missing id on an error without an init."""
+    backend = AgyAgent(node_with_db, 'agy')
+    detail = f'conversation "{_SESSION}" not found'
+    frames = [_result('ERROR', error=detail, finished_reason='error', num_turns=0)]
+    events = []
+    with pytest.raises(AgentStreamError, match=detail):
+        backend.stream(_lines(frames), render=events.append)
+    assert [event.kind for event in events] == ['error', 'result']
 
 
 def test_invocation_modes_build_the_pinned_argv_agy(node_with_db: Node) -> None:
@@ -361,9 +406,7 @@ def test_invocation_modes_build_the_pinned_argv_agy(node_with_db: Node) -> None:
         'stream-json',
         '--output-format',
         'stream-json',
-        '--dangerously-skip-permissions',
-        '--mode',
-        'accept-edits',
+        '--disable-slash-commands',
     )
     # fresh: agy mints the conversation, so no session flag and no id yet
     fresh = backend.invocation('hi')
@@ -379,6 +422,9 @@ def test_invocation_modes_build_the_pinned_argv_agy(node_with_db: Node) -> None:
     tuned = backend.invocation('hi', model=_MODEL, effort='xhigh')
     assert tuned.argv == (*head, '--model', _MODEL, '--effort', 'xhigh')
     assert fresh.cwd == node.worktree
+    # an operator can select a sandbox in the agent command
+    sandboxed = AgyAgent(node, 'agy --sandbox').invocation('hi')
+    assert sandboxed.argv == ('agy', '--sandbox', *head[1:])
 
 
 @pytest.mark.parametrize(
@@ -441,10 +487,8 @@ def test_stream_fails_a_resume_run_in_another_conversation(
 ) -> None:
     """A resume agy ran in a different conversation fails, naming both.
 
-    agy starts a new conversation when it cannot find the one a resume
-    names, warning only on stderr, so the step would run without its
-    earlier context. A stand-in ``agy`` on ``PATH`` drains its stdin and
-    streams a run in the conversation ``ran``.
+    A stand-in ``agy`` on ``PATH`` drains its stdin and streams a run
+    in the conversation ``ran``. A retry must never pick up a replacement.
     """
     stream = tmp_path / 'stream.jsonl'
     stream.write_text(''.join(_lines([_init(session=ran), _result(session=ran)])))
@@ -458,12 +502,18 @@ def test_stream_fails_a_resume_run_in_another_conversation(
     stand_in.chmod(0o755)
     monkeypatch.setenv('PATH', f'{bindir}{os.pathsep}{os.environ["PATH"]}')
     backend = AgyAgent(node_with_db, 'agy')
+    (step_id,) = _steps(node_with_db, 1)
+    if session is not None:
+        backend.record_session(step_id, session)
     process = backend.spawn(backend.invocation('hi', session=session))
     try:
         if replaced:
             message = f'did not resume conversation {_SESSION} \\(it ran {ran}\\)'
-            with pytest.raises(RuntimeError, match=message):
-                backend.stream(process.stdout, process=process)
+            with pytest.raises(AgentStreamError, match=message):
+                backend.stream(process.stdout, process=process, step_id=step_id)
+            assert node_with_db.sessions.get('agy') == session
+            row = node_with_db.db.read('steps', where={'step_id': step_id})[0]
+            assert row['session'] == session
         else:
             result = backend.stream(process.stdout, process=process)
             assert result.session == ran
@@ -473,17 +523,34 @@ def test_stream_fails_a_resume_run_in_another_conversation(
     assert process.returncode == 0
 
 
-def test_transcript_reports_no_conversation_file(node_with_db: Node) -> None:
-    """Conversations live in agy's own databases; the lookup misses cleanly."""
-    backend = AgyAgent(node_with_db, 'agy')
-    transcript = backend.transcript(_SESSION)
-    assert transcript == {
+def test_transcript_serves_only_sessions_recorded_for_the_node_agy(
+    node_with_db: Node,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A node can poll its own conversation in the user's shared agy home."""
+    node = node_with_db
+    monkeypatch.setenv('HOME', str(tmp_path))
+    brain = tmp_path / '.gemini' / 'antigravity-cli' / 'brain'
+    log = brain / _SESSION / '.system_generated' / 'logs' / 'transcript.jsonl'
+    log.parent.mkdir(parents=True)
+    log.write_text('{"type":"USER_INPUT"}\n', encoding='utf-8')
+    # an interactive conversation belongs to no node
+    assert node.sessions.transcript('agy', _SESSION)['path'] is None
+    logged, pending = _steps(node, 2)
+    node.record.step_session('agy', step_id=logged, model=None, session=_SESSION)
+    assert node.sessions.transcript('agy', _SESSION) == {
         'agent': 'agy',
         'session': _SESSION,
-        'path': None,
-        'exists': False,
-        'content': '',
+        'path': str(log),
+        'exists': True,
+        'content': '{"type":"USER_INPUT"}\n',
     }
+    # the caller can poll before the first entry lands
+    node.record.step_session('agy', step_id=pending, model=None, session=_REPLACEMENT)
+    missing = node.sessions.transcript('agy', _REPLACEMENT)
+    assert missing['exists'] is False
+    assert missing['content'] == ''
 
 
 # ------ helpers

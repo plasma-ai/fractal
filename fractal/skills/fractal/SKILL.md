@@ -183,12 +183,12 @@ in-step enforcement, and how a budget-ended run reports — is canonical in the
 node's `skills/fractal/SKILL.md` Cost section; read it there when advising the
 user or reading a capped node's status.
 
-Nodes run their agent with elevated permissions by design (Claude
-`bypassPermissions`, Codex `danger-full-access`, Antigravity
-`--dangerously-skip-permissions`, Grok `always-approve`, Muse `--yolo`, opencode
-`"permission": "allow"` plus `--auto`, omp `approvalMode: yolo` plus `--yolo`)
-so they can work unattended — only launch nodes whose task you trust to run
-autonomously.
+Most nodes run their agent with elevated permissions (Claude
+`bypassPermissions`, Codex `danger-full-access`, Grok `always-approve`, Muse
+`--yolo`, opencode `"permission": "allow"` plus `--auto`, omp
+`approvalMode: yolo` plus `--yolo`). Antigravity (`agy`) uses your CLI
+permission and sandbox settings. Check `agy.err` for denied tools even if a step
+succeeds. Only launch nodes whose task you trust to run autonomously.
 
 ## Activation
 

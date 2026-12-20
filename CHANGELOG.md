@@ -17,19 +17,13 @@ may include breaking changes, each listed under a Breaking heading.
 
 ### Added
 
-- An `agy` agent backend (Antigravity CLI): nodes can run `agy` headlessly with
-  its stream-json input and output (`fractal init --agent=agy`). The prompt
-  rides standard input, never the command line. agy runs on the user's own
-  settings, login, and conversations under `~/.gemini`, shared with interactive
-  agy sessions. agy mints the conversation id; conversations resume in place and
-  cannot be forked, and a resume that agy runs in a different conversation (it
-  starts a new one when it cannot find the id) fails the step naming both.
-  Launches pass `--dangerously-skip-permissions --mode accept-edits`, so every
-  tool call is approved and commands run outside agy's own sandbox, as with
-  every other backend. agy's stream carries token counts but no dollar figure,
-  so agy steps record no cost and every cost cap on an agy node is refused, as
-  for muse. Conversations are databases, not files, so there is no transcript to
-  read.
+- Run Antigravity CLI 1.5.20 or newer with `fractal init --agent=agy`. Prompts
+  travel as literal text in a JSON frame on standard input. Nodes share agy's
+  login, permissions and sandbox settings. Conversations resume in place and
+  cannot be forked. A missing or mismatched conversation or an incomplete stream
+  fails the step. Fractal can read the JSONL transcript of a conversation
+  recorded for the node. agy reports no dollar figure, so its steps record no
+  cost and its nodes refuse dollar caps.
 - A `muse` agent backend (Muse Code): nodes can run `muse exec --json --yolo`
   headlessly with fractal-minted session ids (`fractal init --agent=muse`). muse
   runs on the user's own config, login, and session store, shared with
