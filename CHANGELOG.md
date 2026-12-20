@@ -17,6 +17,13 @@ may include breaking changes, each listed under a Breaking heading.
 
 ### Added
 
+- Run Antigravity CLI 1.5.20 or newer with `fractal init --agent=agy`. Prompts
+  travel as literal text in a JSON frame on standard input. Nodes share agy's
+  login, permissions and sandbox settings. Conversations resume in place and
+  cannot be forked. A missing or mismatched conversation or an incomplete stream
+  fails the step. Fractal can read the JSONL transcript of a conversation
+  recorded for the node. agy reports no dollar figure, so its steps record no
+  cost and its nodes refuse dollar caps.
 - A `muse` agent backend (Muse Code): nodes can run `muse exec --json --yolo`
   headlessly with fractal-minted session ids (`fractal init --agent=muse`). muse
   runs on the user's own config, login, and session store, shared with

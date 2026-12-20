@@ -25,6 +25,7 @@ import fractal.core.agent
 from fractal.cli.utils import resolve_node
 from fractal.core.agent import Invocation, StreamEvent, StreamParser
 from fractal.core.node import Node
+from fractal.impl.agy import AgyAgent
 from fractal.impl.claude import ClaudeAgent
 from fractal.impl.codex import CodexAgent
 from fractal.impl.opencode import OpencodeAgent
@@ -46,6 +47,7 @@ __all__ = [
     'test_resolve_transport_survives_a_broken_deployment_hook',
     'test_chat_turn_streams_a_real_subprocess',
     'test_chat_turn_closes_a_continued_session_on_its_own_cost',
+    'test_chat_turn_rejects_a_replacement_conversation',
     'test_chat_turn_closes_error_results_with_detail',
     'test_chat_turn_summarizes_only_the_final_opencode_step',
     'test_chat_turn_codex_result_closes_the_turn_once',
@@ -376,6 +378,27 @@ def test_chat_turn_closes_a_continued_session_on_its_own_cost(
         kind='meta',
         text=f'done · 1 turns · 0.5s · ${running - saved:.2f}',
     )
+
+
+def test_chat_turn_rejects_a_replacement_conversation(tmp_path: pathlib.Path) -> None:
+    """A failed resume must never redirect the cockpit's next message."""
+    agent = AgyAgent(Node(tmp_path), 'agy')
+    code = (
+        'import json\n'
+        "print(json.dumps({'event': 'init', 'conversation_id': 'other', 'init': {}}))\n"
+        "print(json.dumps({'event': 'result', 'result': {"
+        " 'conversation_id': 'other', 'status': 'SUCCESS'}}))\n"
+    )
+    command = dataclasses.replace(
+        _command(code),
+        agent='agy',
+        mode='resume',
+        session='original',
+    )
+    events = list(ChatTurn(command, agent).events())
+    assert [event.kind for event in events] == ['error', 'meta']
+    assert 'original' in events[0].text
+    assert 'other' in events[0].text
 
 
 def test_chat_turn_closes_error_results_with_detail(tmp_path: pathlib.Path) -> None:

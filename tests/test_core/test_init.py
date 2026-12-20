@@ -163,6 +163,7 @@ def test_init_creates_node_structure(initialized_node: dict[str, Any]) -> None:
     for agent_dir in (
         '.claude',
         '.codex',
+        '.agy',
         '.grok',
         '.muse',
         '.opencode',

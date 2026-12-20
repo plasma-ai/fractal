@@ -5,7 +5,7 @@ desc: |
   and agent selection, tree limits, time and cost budgets, execution modes,
   and the cross-flag rules enforced at initialization.
 created: 2026-07-21T04:48:38Z
-updated: 2026-11-27T23:15:11Z
+updated: 2026-12-03T01:43:34Z
 ---
 
 # configuration/node_init
@@ -106,7 +106,7 @@ exists.
   declaration in the template charter must match it; also fills the `{{pin}}`
   input. It overrides a template default; an explicit `pin` in `--values` or
   `--set` must agree.
-- `--agent` -- agent command (e.g. `claude`, `codex`, `grok`, `muse`,
+- `--agent` -- agent command (e.g. `claude`, `codex`, `agy`, `grok`, `muse`,
   `opencode`, `omp`). Defaults to the nearest ancestor's configured agent; the
   user node sets the tree default via `fractal init --agent`. An unknown agent
   is refused at init against the supported-agent registry rather than killing

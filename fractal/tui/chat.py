@@ -241,6 +241,7 @@ class ChatTurn:
             yield ChatEvent(kind='meta', text=fmt.chat_meta(0.0))
             return
         self._process = process
+        self._parser.bind(process)
         if self._cancelled:
             process.kill()
         # drain stderr on the side: a single-threaded read-after-stdout-EOF
