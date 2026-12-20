@@ -38,6 +38,7 @@ __all__ = [
     'test_parser_ignores_a_duplicate_result',
     'test_parser_tolerates_garbage_agy',
     'test_events_render_through_the_production_renderer_agy',
+    'test_denied_tool_is_visible_on_a_successful_turn',
     'test_stream_records_session_and_model_without_cost_agy',
     'test_stream_detached_keeps_session_unpersisted_agy',
     'test_stream_replays_a_captured_tool_run_agy',
@@ -162,15 +163,18 @@ def test_parser_maps_the_stream_protocol_agy() -> None:
         'session',
         'text',
         'tool',
+        'tool_result',
         'tool',
         'text',
         'result',
     ]
-    session, text_a, tool_a, tool_b, text_b, result = events
+    session, text_a, tool_a, failure, tool_b, text_b, result = events
     assert session.session == _SESSION
     assert session.model is None
     assert (text_a.text, text_b.text) == ('probe-', 'ok')
     assert (tool_a.tool, tool_b.tool) == ('run_command', 'write_to_file')
+    assert failure.message == 'exit status 1'
+    assert failure.failed is True
     # the result close is authoritative and carries no USD figure
     assert result.final is True
     assert result.failed is False
@@ -295,6 +299,31 @@ def test_events_render_through_the_production_renderer_agy(
     # agy reports no dollar figure, so the close reads '$?', never $0
     assert re.search(r'— \d+\.\ds, \$\?', captured.out)
     assert 'agent error: model unavailable' in captured.err
+
+
+def test_denied_tool_is_visible_on_a_successful_turn(
+    node_with_db: Node,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Agy can report a denial only in the tool result and still exit cleanly."""
+    detail = 'Permission denied for unsandboxed(printf marigold).'
+    frames = [
+        _init(),
+        _step('tool', state='ACTIVE', tool_name='run_command'),
+        _step(
+            'tool',
+            state='ERROR',
+            tool_name='run_command',
+            tool_info={'error': {'type': 'TOOL_ERROR', 'message': detail}},
+        ),
+        _result(),
+    ]
+    backend = AgyAgent(node_with_db, 'agy')
+    result = backend.stream(_lines(frames), render=StreamRenderer())
+    captured = capsys.readouterr()
+    assert captured.out.count('> run_command') == 1
+    assert detail in captured.out
+    assert result.final is True
 
 
 def test_stream_records_session_and_model_without_cost_agy(node_with_db: Node) -> None:

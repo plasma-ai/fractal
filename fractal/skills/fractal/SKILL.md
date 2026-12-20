@@ -187,8 +187,9 @@ Most nodes run their agent with elevated permissions (Claude
 `bypassPermissions`, Codex `danger-full-access`, Grok `always-approve`, Muse
 `--yolo`, opencode `"permission": "allow"` plus `--auto`, omp
 `approvalMode: yolo` plus `--yolo`). Antigravity (`agy`) uses your CLI
-permission and sandbox settings. Check `agy.err` for denied tools even if a step
-succeeds. Only launch nodes whose task you trust to run autonomously.
+permission and sandbox settings. Check the loop output and `agy.err` for denied
+tools even if a step succeeds. Only launch nodes whose task you trust to run
+autonomously.
 
 ## Activation
 

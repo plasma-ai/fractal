@@ -5,7 +5,7 @@ desc: |
   provider name registry, and how the backend modules for claude, codex,
   agy, grok, muse, opencode, and omp slot in.
 created: 2026-07-21T04:47:26Z
-updated: 2026-12-20T01:32:36Z
+updated: 2026-12-20T01:36:34Z
 ---
 
 # architecture/agent_providers
@@ -101,6 +101,8 @@ subclass:
   follows the user's permission and sandbox settings. The parser checks the
   requested conversation before any session event can change the next retry or
   chat. A missing or different conversation or a missing result fails the turn.
+  A failed tool call emits a tool result with its diagnostic. The agent can
+  recover from the failure, so only the turn's result settles its status.
 - **grok** — the Grok Build CLI.
 - **muse** — the Muse Code CLI; records no dollar cost, so every cost cap over
   it is refused, and cannot fork a session.

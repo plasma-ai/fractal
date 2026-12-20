@@ -92,21 +92,30 @@ class AgyParser(StreamParser):
                 text = payload.get('text_delta')
                 if isinstance(text, str) and text:
                     events.append(StreamEvent(kind='text', text=text))
-            # a tool step names its call; a failed call is the agent's to
-            # handle, so it fails nothing
+            # name the call once across ACTIVE and its closing update
             elif step_type == 'tool':
-                index = payload.get('step_index')
-                if isinstance(index, int):
-                    if index in self._tools:
-                        return events
-                    self._tools.add(index)
                 info = payload.get('tool_info')
-                tool = payload.get('tool_name')
-                if not isinstance(tool, str) or not tool:
-                    tool = info.get('name') if isinstance(info, dict) else None
-                if not isinstance(tool, str) or not tool:
-                    tool = '?'
-                events.append(StreamEvent(kind='tool', tool=tool))
+                if not isinstance(info, dict):
+                    info = {}
+                index = payload.get('step_index')
+                if not isinstance(index, int) or index not in self._tools:
+                    if isinstance(index, int):
+                        self._tools.add(index)
+                    tool = payload.get('tool_name')
+                    if not isinstance(tool, str) or not tool:
+                        tool = info.get('name')
+                    if not isinstance(tool, str) or not tool:
+                        tool = '?'
+                    events.append(StreamEvent(kind='tool', tool=tool))
+                # a denial can be visible only on the closing update. The
+                # agent can recover, so the turn's result still decides it
+                error = info.get('error')
+                if isinstance(error, dict):
+                    detail = error.get('message') or error.get('type')
+                    if isinstance(detail, str) and detail:
+                        events.append(
+                            StreamEvent(kind='tool_result', failed=True, message=detail)
+                        )
         # the result event alone ends the run, and anything but SUCCESS fails
         # the step naming the reason; no event carries a USD figure
         elif event_type == 'result':

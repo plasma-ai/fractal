@@ -267,9 +267,9 @@ to inherit them from the launching shell.
 Fractal leaves permissions, execution mode and sandbox settings to agy.
 A worktree separates branches and imposes no access controls. Check
 your agy settings before launching unattended work. A tool that needs
-approval can be skipped even when the turn succeeds. Look in
-``<node_dir>/agy.err`` for the denial and grant only the access the task
-needs.
+approval can be skipped even when the turn succeeds. Check the loop
+output for failed tool calls and ``<node_dir>/agy.err`` for CLI notices.
+Grant only the access the task needs.
 
 Each invocation sends one user frame on standard input with
 ``--input-format stream-json --output-format stream-json``. The prompt
