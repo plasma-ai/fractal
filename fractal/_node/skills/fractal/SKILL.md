@@ -200,7 +200,7 @@ pool a cheaper token rate buys more steps, not a lower bill.
    Jinja renders once: values containing `{{...}}` stay literal, and `$VAR`
    remains for runtime rendering. Includes read the same committed template
    bundle; a literal name with a leading `/`
-   (`{% include '/campaign/DOCTRINE.md' %}`) reads a shared file from the repo
+   (`{% include '/shared/PREAMBLE.md' %}`) reads a shared file from the repo
    root at the template's commit, and a shared file never deploys.
    `--include`/`--exclude` select deployment outputs; excluded files remain
    available as include source, and `_partials/` or README files cannot be
