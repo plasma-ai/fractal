@@ -7,6 +7,8 @@ may include breaking changes, each listed under a Breaking heading.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-21
+
 ### Breaking
 
 - `Invocation` carries a claude or codex prompt in its new `stdin` field, and
@@ -1757,4 +1759,5 @@ pinning it in lockstep.
 [1.2.0]: https://github.com/plasma-ai/fractal/compare/v1.1.0...v1.2.0
 [1.3.0]: https://github.com/plasma-ai/fractal/compare/v1.2.0...v1.3.0
 [1.4.0]: https://github.com/plasma-ai/fractal/compare/v1.3.0...v1.4.0
-[unreleased]: https://github.com/plasma-ai/fractal/compare/v1.4.0...HEAD
+[1.5.0]: https://github.com/plasma-ai/fractal/compare/v1.4.0...v1.5.0
+[unreleased]: https://github.com/plasma-ai/fractal/compare/v1.5.0...HEAD
