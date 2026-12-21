@@ -180,9 +180,11 @@ Parameters the skill interprets from the directive:
 
 ### Install
 
-Run `install.sh` in the package root. With no environment active it creates and
-uses a local `.venv`; with one active (e.g. pyenv) it installs into that
-environment (editable), without recreating it:
+Run `install.sh` with no active virtual environment to sync the project
+environment (`.venv` by default, or `UV_PROJECT_ENVIRONMENT`). With an
+environment active, the script syncs it in place and can remove packages outside
+the requested groups. In a Git checkout it installs the hooks from the same
+environment. Linked worktrees share these hooks.
 
 ```bash
 ./install.sh --all-extras --groups=test,lint,type
@@ -190,7 +192,7 @@ environment (editable), without recreating it:
 
 Run `./install.sh --help` for all options. Alternatively, run
 `uv sync --all-extras --group test --group lint --group type` and
-`uv run pre-commit install` to set up the environment manually.
+`uv run --no-sync pre-commit install` to set up the environment manually.
 
 Installing a dependency as editable (e.g. a sibling package) is left to the
 caller: `uv pip install --editable <path>`.
