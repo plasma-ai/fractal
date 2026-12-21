@@ -39,6 +39,9 @@ may include breaking changes, each listed under a Breaking heading.
 
 ### Fixed
 
+- A node reset or a fresh node replacing a stale seed creates a new memory wiki
+  even when Git tracks the previous settings. Wiki 1.11 protects missing tracked
+  settings from accidental replacement.
 - A claude or codex node receives its prompt on standard input instead of as a
   command-line argument, so a process listing on the host (`ps`) shows none of
   it: any node that listed processes could read every running node's prompt. The
