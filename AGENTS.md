@@ -46,8 +46,9 @@ work-product commit pipeline in `fractal/core/commit.py`.
 Agent invocation is a core/impl seam: `fractal/core/agent.py` defines the
 `Agent` base class (invocation argv, stream parsing, cost and logging hooks)
 plus the name registry (`resolve`/`register`/`supported`), and
-`fractal/impl/{claude,codex,grok,opencode,omp}.py` are the provider backends — a
-new provider slots in as one new `impl/` module registered in `core/agent.py`.
+`fractal/impl/{claude,codex,agy,grok,muse,opencode,omp}.py` are the provider
+backends — a new provider slots in as one new `impl/` module registered in
+`core/agent.py`.
 
 ## Build & Development
 
@@ -129,9 +130,11 @@ ramp-up.
 - **Pattern discovery over pattern memorization.** When working in a file, treat
   the local code as the authority. If a file uses a pattern not documented here,
   adopt it — don't introduce the documented pattern as a "correction."
-- **Resolve conflicts in favor of local code.** If a documented pattern
-  conflicts with what you see in the file you're editing, follow the file. Flag
-  the discrepancy but don't "fix" it unilaterally.
+- **Resolve conflicts by what is correct.** When a documented pattern and the
+  code you're editing disagree, choose whichever gives the better code: change
+  the code to the pattern when that improves it; otherwise keep the code and
+  record the departure — a comment at the site, or one sentence in the
+  repository's `AGENTS.md` when it recurs.
 - **New patterns propagate by observation.** The codebase evolves. When you
   encounter a pattern that's clearly intentional but not documented, follow it
   in your new code. The user will correct you if it's a mistake.
@@ -449,6 +452,14 @@ from the git repo root.
 
 See `pyproject.toml` for formatter/linter config.
 
+A compound condition leaves its comparisons bare (`if a in ids and b in ids:`),
+departing from the org's code conventions, which parenthesize each comparison,
+because Python already binds each comparison before `and` and `or` and the bare
+form is the codebase's throughout. A test whose two variants differ by one flag
+parametrizes over that bool with descriptive ids, departing from the org's code
+conventions, which name the cases, because two named states toggled by one flag
+read as clearly either way and the flag often passes straight into the setup.
+
 ### CLI Commands (`cli/cmd/`)
 
 - One module per sub-app; module name matches the sub-app name
@@ -533,11 +544,13 @@ See `pyproject.toml` for formatter/linter config.
 
 Event hooks follow a uniform shape: every hook is `on_<event>` with a
 `logging_level: int = logging.<LEVEL>` signature default, on `Agent`
-(`core/agent.py`) and `Loop` (`core/loop.py`). When running the audit (the
-`logging_level: int = logging\.` grep count must equal the `def on_` count),
-scope both greps to `fractal/core/` — `tui/` defines Textual message handlers
-(`on_mount`, `on_key`, ...) that match `def on_` but are framework callbacks,
-not event hooks.
+(`core/agent.py`) and `Loop` (`core/loop.py`). `tui/` defines Textual message
+handlers (`on_mount`, `on_key`, ...) that also start with `on_`: they are
+framework callbacks, not event hooks.
+
+Events record their emitter as `source`: `Event.__init__` takes `source`, and
+every hook passes `source=self`. Keep `source=` for a new event, so the set
+stays uniform.
 
 ### Shell Scripts (`_scripts/`, `_node/scripts/`)
 

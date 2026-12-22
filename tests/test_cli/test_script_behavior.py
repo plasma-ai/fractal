@@ -598,6 +598,11 @@ def test_init_seeds_afresh_over_a_stale_seed_copy(
     )
     assert spawn.returncode == 0, spawn.stderr
     child = repo / '.worktrees' / 'main.parent.c'
+    settings = (
+        child / '.fractal' / 'main.parent.c' / 'memory' / '.wiki' / 'settings.json'
+    )
+    original = json.loads(settings.read_text(encoding='utf-8'))
+    settings.write_text('{"exclude": {"patterns": ["drafts"]}}\n', encoding='utf-8')
     _git(child, 'add', '-A')
     _git(child, 'commit', '-m', 'child seed')
     _git(parent, 'merge', '--no-ff', '--no-edit', 'main.parent.c')
@@ -638,6 +643,7 @@ def test_init_seeds_afresh_over_a_stale_seed_copy(
     assert config['agent'] == 'codex'
     assert config['max_iters'] == max_iters
     assert not (seed / 'stray.txt').exists()
+    assert json.loads(settings.read_text(encoding='utf-8')) == original
 
 
 def test_init_seeds_afresh_over_a_partial_leaked_copy_with_a_template_charter(
@@ -7610,7 +7616,7 @@ def _init_tree(root: pathlib.Path, *, wiki: str = 'wiki') -> pathlib.Path:
         corpus.mkdir()
         index = (wiki_dir / '_index.md').read_text(encoding='utf-8')
         (corpus / '_index.md').write_text(index, encoding='utf-8')
-        (corpus / 'theorem.md').write_text('# theorem\n', encoding='utf-8')
+        (corpus / 'overview.md').write_text('# overview\n', encoding='utf-8')
     _git(root, 'add', '-A')
     _git(root, 'commit', '-m', 'init')
     assert _run(root, 'init').returncode == 0

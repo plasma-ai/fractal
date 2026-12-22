@@ -101,7 +101,11 @@ directly; others report token usage, priced from published rates -- so a cost
 cap on a token-reporting child requires a (priced) `--model` (the run fails on
 the first step otherwise). claude, grok, opencode, and omp report cost directly;
 codex reports tokens. A claude child routed through openrouter is priced from
-tokens too, so under a cap it also needs an explicit priced `--model`.
+tokens too, so under a cap it also needs an explicit priced `--model`. An agy or
+muse child reports no dollar figure at all, so its steps record no cost and
+every cost cap on it is refused. A capped node's children must each set
+`--max-cost`, so a capped node cannot spawn an agy or muse child; bound agy and
+muse children of an uncapped node with `--max-iters` and time caps instead.
 
 Every dollar figure you read has a scope; know it before comparing two.
 Budget-guard figures, recorded run-end reasons, and `fractal node cost spent` /
@@ -140,29 +144,29 @@ pool a cheaper token rate buys more steps, not a lower bill.
 
 1. **Init:** run `fractal node init --help` to see available options, then run
    `fractal node init <name> --path="$PROJECT_DIR" [...]`. `--agent` is optional
-   (currently `claude`, `codex`, `grok`, `opencode`, or `omp`): when omitted,
-   the child automatically inherits your agent -- pass it only to give a child a
-   different agent. `--provider` is optional the same way (e.g. `openrouter`
-   routes claude or codex through OpenRouter; it inherits, and agents without
-   routes ignore it). `--inherit=<surfaces>` (comma-separated: `steps`,
-   `scripts`, `skills`, `config`, or `all`) seeds those surfaces from YOUR node
-   dir instead of the package seed -- steps/scripts/skills copy your live files,
-   `config` snapshots preference keys (model, effort, sync, detached, iter/step
-   timing, retries, pacing) and never budget caps; agent config always inherits.
-   `<name>` uses letters, digits, and `_` only (no `-`). **All run parameters**
-   (budget, depth/children, iters, timing) are set here and stored in the
-   child's `config.json` -- editable before launch. Capture the output for the
-   child's project/node dirs. Init is lockfile-serialized -- run calls
-   sequentially. A worked example of spawn hygiene -- every cap, the model, and
-   the step timeout explicit at init (leaf caps shown -- give a manager child
-   depth/children/descendants; fill every placeholder deliberately -- price the
-   `<usd>` caps per Cost above, and when the tree's NODE.md names exact model
-   recipes, they override this generic guidance), then a registry verify before
-   any configuration; the init call is wrapped to capture the child worktree
-   path from the init output's `Initialized <path>` line -- an unset
-   `$child_worktree` silently reads YOUR OWN config (`--path=` resolves to the
-   current directory; `--path` on `config get` names the child's worktree, not
-   the project root):
+   (currently `claude`, `codex`, `agy`, `grok`, `muse`, `opencode`, or `omp`):
+   when omitted, the child automatically inherits your agent -- pass it only to
+   give a child a different agent. `--provider` is optional the same way (e.g.
+   `openrouter` routes claude or codex through OpenRouter; it inherits, and
+   agents without routes ignore it). `--inherit=<surfaces>` (comma-separated:
+   `steps`, `scripts`, `skills`, `config`, or `all`) seeds those surfaces from
+   YOUR node dir instead of the package seed -- steps/scripts/skills copy your
+   live files, `config` snapshots preference keys (model, effort, sync,
+   detached, iter/step timing, retries, pacing) and never budget caps; agent
+   config always inherits. `<name>` uses letters, digits, and `_` only (no `-`).
+   **All run parameters** (budget, depth/children, iters, timing) are set here
+   and stored in the child's `config.json` -- editable before launch. Capture
+   the output for the child's project/node dirs. Init is lockfile-serialized --
+   run calls sequentially. A worked example of spawn hygiene -- every cap, the
+   model, and the step timeout explicit at init (leaf caps shown -- give a
+   manager child depth/children/descendants; fill every placeholder deliberately
+   -- price the `<usd>` caps per Cost above, and when the tree's NODE.md names
+   exact model recipes, they override this generic guidance), then a registry
+   verify before any configuration; the init call is wrapped to capture the
+   child worktree path from the init output's `Initialized <path>` line -- an
+   unset `$child_worktree` silently reads YOUR OWN config (`--path=` resolves to
+   the current directory; `--path` on `config get` names the child's worktree,
+   not the project root):
 
    ```bash
    child_worktree="$(fractal node init sub_a --path="$PROJECT_DIR" \
@@ -196,7 +200,7 @@ pool a cheaper token rate buys more steps, not a lower bill.
    Jinja renders once: values containing `{{...}}` stay literal, and `$VAR`
    remains for runtime rendering. Includes read the same committed template
    bundle; a literal name with a leading `/`
-   (`{% include '/campaign/DOCTRINE.md' %}`) reads a shared file from the repo
+   (`{% include '/shared/PREAMBLE.md' %}`) reads a shared file from the repo
    root at the template's commit, and a shared file never deploys.
    `--include`/`--exclude` select deployment outputs; excluded files remain
    available as include source, and `_partials/` or README files cannot be

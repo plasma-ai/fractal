@@ -218,7 +218,7 @@ SESSION=""
 PREV=""
 for ARG in "$@"; do
     case "$PREV" in
-        --session-id|--resume|-s|-r|--session) SESSION="$PREV $ARG"; break ;;
+        --session-id|--resume|-s|-r|--session|--conversation) SESSION="$PREV $ARG"; break ;;
     esac
     PREV="$ARG"
 done
@@ -238,15 +238,14 @@ printf '%s' "$SETTINGS" > "$CAPTURE_DIR/settings_$N.txt"
 printf '%s' "${STEP_TIMEOUT_SECONDS:-}" > "$CAPTURE_DIR/step_timeout_$N.txt"
 
 if [[ "$SELF" == "claude" ]]; then
-    # claude: the prompt is the positional after the '--' terminator, the
-    # per-step USD cap the value after --max-budget-usd, the reasoning
-    # effort the value after --effort (each empty when the loop passed none)
-    PROMPT=""
+    # claude: the prompt arrives on stdin, the per-step USD cap is the value
+    # after --max-budget-usd, the reasoning effort the value after --effort
+    # (each empty when the loop passed none)
+    PROMPT=$(cat)
     BUDGET=""
     EFFORT=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --) PROMPT="${2:-}"; shift 2 ;;
             --max-budget-usd) BUDGET="${2:-}"; shift 2 ;;
             --effort) EFFORT="${2:-}"; shift 2 ;;
             *) shift ;;
@@ -355,6 +354,17 @@ time.sleep(600)
     fi
     printf '{"type":"result","session_id":"%s","total_cost_usd":%s,"num_turns":1,"duration_ms":1}\\n' \
         "$SID" "${STUB_COST:-0.001}"
+elif [[ "$SELF" == "agy" ]]; then
+    # agy: the prompt arrives on stdin as one stream-json user frame; the
+    # agent mints the conversation unless --conversation resumes one, and
+    # names it on the opening init event
+    PROMPT=$(python3 -c 'import json, sys; print(json.loads(sys.stdin.readline())["message"]["content"], end="")')
+    printf '%s' "$PROMPT" > "$CAPTURE_DIR/prompt_$N.txt"
+    SID="${SESSION##* }"
+    [[ -n "$SID" ]] || SID=$(uuidgen | tr '[:upper:]' '[:lower:]')
+    printf '{"event":"init","conversation_id":"%s","init":{"permission_mode":"always-proceed"}}\\n' "$SID"
+    printf '{"event":"step_update","step_update":{"conversation_id":"%s","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"ok"}}\\n' "$SID"
+    printf '{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":"ok","num_turns":1}}\\n' "$SID"
 elif [[ "$SELF" == "grok" ]]; then
     # grok: the prompt is the positional after the '--' terminator; the
     # caller-minted session rides -s (fresh) or -r (resume) and echoes back
@@ -381,6 +391,18 @@ elif [[ "$SELF" == "omp" ]]; then
     printf '{"type":"session","id":"%s"}\\n' "$SID"
     printf '{"type":"turn_end","message":{"model":"openai/gpt-5.5","usage":{"cost":{"total":%s}}}}\\n' "${STUB_COST:-0.001}"
     printf '{"type":"agent_end","messages":[]}\\n'
+elif [[ "$SELF" == "muse" ]]; then
+    # muse: muse exec --json --yolo ... <PROMPT> -- the prompt is the final
+    # argument; the caller-minted session rides --session-id (fresh and
+    # resume alike) and echoes back in every frame's stream envelope
+    PROMPT=""
+    for ARG in "$@"; do PROMPT="$ARG"; done
+    printf '%s' "$PROMPT" > "$CAPTURE_DIR/prompt_$N.txt"
+    SID="${SESSION##* }"
+    [[ -n "$SID" ]] || SID=$(uuidgen | tr '[:upper:]' '[:lower:]')
+    printf '{"stream":{"kind":"session","id":"%s"},"payload_type":"run.output.delta","payload":{"kind":"run_output_delta","text":"ok"}}\\n' "$SID"
+    printf '{"stream":{"kind":"session","id":"%s"},"payload_type":"run.usage","payload":{"kind":"run_usage","models":[{"model":"muse-wonder-1.0","input_tokens":10,"output_tokens":2,"reasoning_tokens":0,"cached_tokens":0}]}}\\n' "$SID"
+    printf '{"stream":{"kind":"session","id":"%s"},"payload_type":"run.terminal.completed","payload":{"kind":"run_terminal","terminal":"completed","text":"ok"}}\\n' "$SID"
 elif [[ "$SELF" == "opencode" ]]; then
     # opencode: opencode run ... <PROMPT> -- the prompt is the final argument;
     # the agent mints its own session unless --session resumes one
@@ -392,9 +414,8 @@ elif [[ "$SELF" == "opencode" ]]; then
     printf '{"type":"step_finish","timestamp":0,"sessionID":"%s","part":{"type":"step-finish","reason":"stop","cost":%s}}\\n' \
         "$SID" "${STUB_COST:-0.001}"
 else
-    # codex: codex exec ... <PROMPT> -- the prompt is the final argument
-    PROMPT=""
-    for ARG in "$@"; do PROMPT="$ARG"; done
+    # codex: codex exec ... - -- the prompt arrives on stdin
+    PROMPT=$(cat)
     printf '%s' "$PROMPT" > "$CAPTURE_DIR/prompt_$N.txt"
     # codex session weaving: exec resume <id> reuses a thread, exec -C mints
     # one; record which (for the round-trip assertion) and emit thread.started so
@@ -532,7 +553,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     # one recording stub, installed under every agent name
     bindir = root / 'bin'
     bindir.mkdir()
-    for name in ('claude', 'codex', 'grok', 'opencode', 'omp'):
+    for name in ('claude', 'codex', 'agy', 'grok', 'muse', 'opencode', 'omp'):
         agent = bindir / name
         agent.write_text(_AGENT_STUB, encoding='utf-8')
         agent.chmod(0o755)
@@ -643,7 +664,13 @@ def test_continuous_reuses_one_session_and_detached_never_resumes(
 
 @pytest.mark.parametrize(
     argnames=('agent', 'resume_flag'),
-    argvalues=[('grok', '-r '), ('opencode', '--session '), ('omp', '-r ')],
+    argvalues=[
+        ('agy', '--conversation '),
+        ('grok', '-r '),
+        ('muse', '--session-id '),
+        ('opencode', '--session '),
+        ('omp', '-r '),
+    ],
 )
 def test_new_dialects_thread_sessions_through_the_loop(
     repo: dict,
@@ -653,11 +680,13 @@ def test_new_dialects_thread_sessions_through_the_loop(
     """A new-dialect worker weaves one session across a continuous run.
 
     Drives the loop end to end over each new wire dialect: grok launches
-    on a caller-minted ``-s`` id and the loop resumes it with ``-r``;
-    opencode and omp mint their own id on the first call (no session flag)
-    and the loop captures it off the stream and resumes it (``--session``
-    for opencode, ``-r`` for omp). Both calls land under the dialect's own
-    agent name and carry one continuous session.
+    on a caller-minted ``-s`` id and the loop resumes it with ``-r``; muse
+    launches on a caller-minted ``--session-id`` and the same flag re-enters
+    it; agy, opencode and omp mint their own id on the first call (no
+    session flag) and the loop captures it off the stream and resumes it
+    (``--conversation`` for agy, ``--session`` for opencode, ``-r`` for
+    omp). Both calls land under the dialect's own agent name and carry one
+    continuous session.
     """
     node = _make_node(
         repo=repo,
@@ -674,10 +703,22 @@ def test_new_dialects_thread_sessions_through_the_loop(
         assert calls[1]['session'].startswith('-s ')
         assert calls[2]['session'].startswith(resume_flag)
         assert calls[1]['session'].split()[1] == calls[2]['session'].split()[1]
+    elif agent == 'muse':
+        # caller-minted fresh id; the same --session-id flag re-enters it
+        assert calls[1]['session'].startswith(resume_flag)
+        assert calls[2]['session'].startswith(resume_flag)
+        assert calls[1]['session'].split()[1] == calls[2]['session'].split()[1]
     else:
         # agent-minted on the first call, captured and resumed by id
         assert calls[1]['session'] == ''
-        assert calls[2]['session'].startswith(resume_flag)
+        sessions = _query_column(
+            node['worktree'],
+            f"SELECT session FROM steps WHERE node = 'main.dial_{agent}' ORDER BY step_id",
+        )
+        assert len(sessions) == 2
+        assert sessions[0]
+        assert sessions[0] == sessions[1]
+        assert calls[2]['session'] == f'{resume_flag}{sessions[0]}'
 
 
 def test_effort_rides_frontmatter_over_the_node_default(repo: dict) -> None:
@@ -2051,39 +2092,64 @@ def test_subtree_cost_ceiling_finishes_the_run(repo: dict) -> None:
     assert run == 'exited/0', (run, result.stdout)
 
 
-def test_total_cost_reserve_ends_run_after_one_winddown(repo: dict) -> None:
+@pytest.mark.parametrize(
+    argnames=('crossing', 'stub_cost', 'max_iters', 'reserved_prompts'),
+    argvalues=[
+        # step 1 ($0.40) crosses the $0.30 line: step 2 winds down, and the
+        # boundary after it ends the run
+        ('earlier', '0.4', 3, [False, True]),
+        # step 2 crosses it ($0.20 + $0.20): no step ran in reserve, so one
+        # more iteration winds down whole and the boundary after it ends the run
+        ('last', '0.2', 3, [False, False, True, True]),
+        # the same crossing on the run's final iteration: none can follow, so
+        # the boundary ends the run at once
+        ('final', '0.2', 1, [False, False]),
+    ],
+    ids=['earlier_step', 'last_step', 'last_step_of_final_iteration'],
+)
+def test_total_cost_reserve_ends_run_after_one_winddown(
+    repo: dict,
+    crossing: str,
+    stub_cost: str,
+    max_iters: int,
+    reserved_prompts: list[bool],
+) -> None:
     """Entering total-cost reserve ends the run after one wind-down iteration.
 
     The reserve carves a buffer below ``--max-cost`` for a cheap cleanup pass;
     once a node drains into it the loop must not keep starting fresh iterations --
-    each re-entering reserve -- until the hard ceiling. With ``--max-cost 1.0``, a
-    $0.70 reserve, and a $0.40/step agent over two steps: step 1 runs un-steered
-    ($1.00 remaining > the reserve), step 2 is steered into RESERVE ($0.60
-    remaining <= $0.70), and the iteration ends with $0.20 remaining -- inside the
-    reserve yet with spend ($0.80) still below the $1.00 ceiling. So the boundary
-    ends the run before a second iteration despite ``--max-iters 2``; the hard
-    ceiling never trips (the reserve, not the cap or max-iters, ended it), and the
-    budget landing is recorded ``exited``/0.
+    each re-entering reserve -- until the hard ceiling, nor end the run before a
+    step has wound down. With ``--max-cost 1.0`` and a $0.70 reserve, spend enters
+    the reserve at $0.30. A crossing in step 1 steers step 2 into RESERVE, and the
+    boundary ends the run after that iteration. A crossing in step 2, the
+    iteration's last, leaves no step to wind down, so the next iteration runs in
+    RESERVE whole before the boundary ends the run -- unless ``--max-iters``
+    leaves no next iteration, when the boundary ends the run at once. Spend stays
+    below the $1.00 ceiling, so the hard ceiling never trips (the reserve, not the
+    cap or max-iters, ended it), and the budget landing is recorded ``exited``/0.
     """
+    name = f'reserve_{crossing}'
     node = _make_node(
         repo=repo,
-        name='reserve',
+        name=name,
         detached=False,
         sync=False,
-        max_iters=2,
+        max_iters=max_iters,
         max_cost=1.0,
     )
     worktree = node['worktree']
-    # carve a wide reserve so step 2 enters RESERVE while spend is still under the
-    # cap (node init defaulted it to 10%); the loop reads this from config.json
+    # carve a wide reserve so spend enters it while still under the cap (node
+    # init defaulted it to 10%); the loop reads this from config.json
     assert _run(worktree, 'config', '_set', 'reserve_budget=0.7').returncode == 0
-    calls, result = _run_loop(repo, node, capture_name='reserve', stub_cost='0.4')
+    calls, result = _run_loop(repo, node, capture_name=name, stub_cost=stub_cost)
 
-    # the second step wound down in RESERVE; the first ran before spend crossed in
-    assert _RESERVE_MARKER not in calls[1]['prompt'], (calls, result.stdout)
-    assert _RESERVE_MARKER in calls[2]['prompt'], (calls, result.stdout)
-    # the run ended after one iteration: two work steps, no second iteration
-    assert len(calls) == 2, (calls, result.stdout)
+    # only the steps launched after the crossing wound down in RESERVE
+    reserved = [_RESERVE_MARKER in calls[num]['prompt'] for num in sorted(calls)]
+    assert reserved == reserved_prompts, (calls, result.stdout)
+    # a wind-down iteration beyond the crossing one is announced as such
+    winddown = len(calls) > len(_TWO_STEPS)
+    deferred = 'winding down for one iteration in reserve mode' in result.stdout
+    assert deferred == winddown, result.stdout
     # it ended via the reserve boundary, not the hard ceiling (spend < max_cost)
     assert 'Total cost budget reserve reached' in result.stdout, result.stdout
     assert 'Subtree cost budget reached' not in result.stdout, result.stdout
@@ -4478,7 +4544,9 @@ def _path_without_timeout(bindir: pathlib.Path, tmp: pathlib.Path) -> str:
                     if tool.name in ('timeout', 'gtimeout'):
                         continue
                     link = sandbox / tool.name
-                    if not link.exists():
+                    # a broken symlink is no tool: skipped, it leaves the name
+                    # to a same-named tool in a later dir
+                    if tool.exists() and not link.exists():
                         link.symlink_to(tool)
             continue
         out_dirs.append(entry)

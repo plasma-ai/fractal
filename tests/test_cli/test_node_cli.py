@@ -2197,10 +2197,10 @@ def test_diff_reports_drift_in_a_shared_include(repo: dict) -> None:
     live charter is drift.
     """
     root = repo['root']
-    _commit_template(root, 'shared/diffdoc', {'DOCTRINE.md': 'doctrine v1\n'})
+    _commit_template(root, 'shared/diffdoc', {'PREAMBLE.md': 'preamble v1\n'})
     charter = (
         '# shareddiff\n\n## Instructions\n\n'
-        "{% include '/shared/diffdoc/DOCTRINE.md' %}\n"
+        "{% include '/shared/diffdoc/PREAMBLE.md' %}\n"
         '## Completion Requirements\n\nDone.\n'
     )
     files = {
@@ -2224,20 +2224,20 @@ def test_diff_reports_drift_in_a_shared_include(repo: dict) -> None:
             root / '.worktrees' / 'main.shareddiff' / '.fractal' / 'main.shareddiff'
         )
         # the root's newer copy never reaches the recorded render
-        _commit_template(root, 'shared/diffdoc', {'DOCTRINE.md': 'doctrine v2\n'})
+        _commit_template(root, 'shared/diffdoc', {'PREAMBLE.md': 'preamble v2\n'})
         clean = _run(root, 'node', 'diff', 'main.shareddiff')
         assert clean.returncode == 0, clean.stdout + clean.stderr
         assert clean.stdout.strip() == 'No drift from the recorded template.'
         # a hand edit to the included text is charter drift
         live = node_dir / 'NODE.md'
         text = live.read_text(encoding='utf-8')
-        edited = text.replace('doctrine v1', 'doctrine, hand-edited')
+        edited = text.replace('preamble v1', 'preamble, hand-edited')
         live.write_text(edited, encoding='utf-8')
         drifted = _run(root, 'node', 'diff', 'main.shareddiff')
         assert drifted.returncode == 1, drifted.stdout + drifted.stderr
         assert '--- template/NODE.md' in drifted.stdout
-        assert '-doctrine v1' in drifted.stdout
-        assert '+doctrine, hand-edited' in drifted.stdout
+        assert '-preamble v1' in drifted.stdout
+        assert '+preamble, hand-edited' in drifted.stdout
     finally:
         _run(root, 'node', 'delete', 'main.shareddiff', '--force')
 
@@ -2743,16 +2743,16 @@ def test_reseed_ref_picks_up_a_changed_shared_include(repo: dict) -> None:
     reseed does.
     """
     root = repo['root']
-    _commit_template(root, 'shared/reseeddoc', {'DOCTRINE.md': 'doctrine v1\n'})
+    _commit_template(root, 'shared/reseeddoc', {'PREAMBLE.md': 'preamble v1\n'})
     charter = (
         '# sharedreseed\n\n## Instructions\n\n'
-        "{% include '/shared/reseeddoc/DOCTRINE.md' %}\n"
+        "{% include '/shared/reseeddoc/PREAMBLE.md' %}\n"
         '## Completion Requirements\n\nDone.\n'
     )
     files = {
         'config.json': '{}\n',
         'NODE.md': charter,
-        'steps/01-GO.md': "# go\n{% include '/shared/reseeddoc/DOCTRINE.md' %}",
+        'steps/01-GO.md': "# go\n{% include '/shared/reseeddoc/PREAMBLE.md' %}",
     }
     _commit_template(root, 'templates/sharedreseed', files)
     spawn = _run(
@@ -2771,19 +2771,19 @@ def test_reseed_ref_picks_up_a_changed_shared_include(repo: dict) -> None:
             root / '.worktrees' / 'main.sharedreseed' / '.fractal' / 'main.sharedreseed'
         )
         # the shared file evolves after the spawn; the template folder does not
-        _commit_template(root, 'shared/reseeddoc', {'DOCTRINE.md': 'doctrine v2\n'})
+        _commit_template(root, 'shared/reseeddoc', {'PREAMBLE.md': 'preamble v2\n'})
         advanced = _git(root, 'rev-parse', 'main').stdout.strip()
         reseeded = _run(root, 'node', 'reseed', 'main.sharedreseed', '--ref', 'main')
         assert reseeded.returncode == 0, reseeded.stdout + reseeded.stderr
         go = (node_dir / 'steps' / '01-GO.md').read_text(encoding='utf-8')
-        assert go == '# go\ndoctrine v2\n'
-        assert 'doctrine v1\n' in (node_dir / 'NODE.md').read_text(encoding='utf-8')
+        assert go == '# go\npreamble v2\n'
+        assert 'preamble v1\n' in (node_dir / 'NODE.md').read_text(encoding='utf-8')
         # the record advances the shared blob id with the commit
         data = tomllib.loads((node_dir / '_template.toml').read_text(encoding='utf-8'))
-        shared = f'{advanced}:shared/reseeddoc/DOCTRINE.md'
+        shared = f'{advanced}:shared/reseeddoc/PREAMBLE.md'
         blob = _git(root, 'rev-parse', shared).stdout.strip()
         assert data['commit'] == advanced
-        assert data['shared'] == {'shared/reseeddoc/DOCTRINE.md': blob}
+        assert data['shared'] == {'shared/reseeddoc/PREAMBLE.md': blob}
     finally:
         _run(root, 'node', 'delete', 'main.sharedreseed', '--force')
 
@@ -2929,10 +2929,10 @@ def test_reseed_re_point_names_a_shared_file_differing_on_the_root(
     names the shared file that differs.
     """
     root = repo['root']
-    _commit_template(root, 'shared/pointdoc', {'DOCTRINE.md': 'doctrine v1\n'})
+    _commit_template(root, 'shared/pointdoc', {'PREAMBLE.md': 'preamble v1\n'})
     charter = (
         '# sharedpoint\n\n## Instructions\n\n'
-        "{% include '/shared/pointdoc/DOCTRINE.md' %}\n"
+        "{% include '/shared/pointdoc/PREAMBLE.md' %}\n"
         '## Completion Requirements\n\nDone.\n'
     )
     files = {
@@ -2953,7 +2953,7 @@ def test_reseed_re_point_names_a_shared_file_differing_on_the_root(
     assert spawn.returncode == 0, spawn.stderr
     try:
         # only the shared file moves on, and only on the root
-        _commit_template(root, 'shared/pointdoc', {'DOCTRINE.md': 'doctrine v2\n'})
+        _commit_template(root, 'shared/pointdoc', {'PREAMBLE.md': 'preamble v2\n'})
         repointed = _run(
             root,
             'node',
@@ -2965,7 +2965,7 @@ def test_reseed_re_point_names_a_shared_file_differing_on_the_root(
         assert repointed.returncode == 0, repointed.stdout + repointed.stderr
         assert (
             "Notice: template 'templates/sharedpoint' differs on the root branch"
-            " (differing shared files: 'shared/pointdoc/DOCTRINE.md'); pass"
+            " (differing shared files: 'shared/pointdoc/PREAMBLE.md'); pass"
             " --template=templates/sharedpoint@main to read the root's copy."
         ) in repointed.stdout, repointed.stdout
     finally:

@@ -92,11 +92,11 @@ def test_capability_flags_report_provider_facts_grok(node_with_db: Node) -> None
     backend = GrokAgent(node_with_db, 'grok')
     assert backend.name == 'grok'
     assert backend.config_file == 'config.toml'
-    assert backend.can_fork
-    assert not backend.mints_session
-    assert not backend.needs_pricing
+    assert backend.can_fork is True
+    assert backend.mints_session is False
+    assert backend.needs_pricing is False
     assert backend.cost_scope == 'call'
-    assert not backend.enforces_budget
+    assert backend.enforces_budget is False
     # a cost-reporting agent tracks spend with or without a model (the wire
     # carries the figure) -- so a capped grok-build node never wedges the
     # pricing pre-flight
@@ -131,7 +131,7 @@ def test_parser_maps_the_stream_protocol_grok(monkeypatch: pytest.MonkeyPatch) -
     assert parser.models == ['grok-4.5']
     assert cost.cost == pytest.approx(_USAGE_COST)
     # the end frame closes the invocation authoritatively
-    assert result.final
+    assert result.final is True
     assert result.cost == pytest.approx(_USAGE_COST)
     assert result.turns == 2
     assert result.duration is not None

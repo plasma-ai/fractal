@@ -43,7 +43,9 @@ def test_exclude_template_ships_as_package_data() -> None:
         'headless.log',
         'claude.err',
         'codex.err',
+        'agy.err',
         'grok.err',
+        'muse.err',
         'opencode.err',
         'omp.err',
     ):

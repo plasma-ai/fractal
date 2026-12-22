@@ -41,7 +41,9 @@ headless.log
 .agents/
 .claude/
 .codex/
+.agy/
 .grok/
+.muse/
 .opencode/
 .omp/
 
@@ -51,7 +53,9 @@ headless.log
 # Agent stderr
 claude.err
 codex.err
+agy.err
 grok.err
+muse.err
 opencode.err
 omp.err
 

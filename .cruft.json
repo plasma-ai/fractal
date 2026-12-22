@@ -1,6 +1,6 @@
 {
   "template": "https://github.com/plasma-ai/templates.git",
-  "commit": "85e017797bc14fa53e38293d5ec31f0185eccd81",
+  "commit": "84060ce509f3b680dfa010f2c1839bbda96d3cfe",
   "checkout": null,
   "context": {
     "cookiecutter": {
@@ -12,7 +12,7 @@
         "package": "plasma-fractal",
         "title": "Fractal",
         "description": "Hierarchical agent loops with recursive self-organization.",
-        "version": "1.4.0",
+        "version": "1.5.0",
         "authors": [
           {
             "name": "Plasma AI",
@@ -39,8 +39,8 @@
         "docs": "docs.plasma.ai/fractal"
       },
       "_template": "https://github.com/plasma-ai/templates.git",
-      "_commit": "85e017797bc14fa53e38293d5ec31f0185eccd81"
+      "_commit": "84060ce509f3b680dfa010f2c1839bbda96d3cfe"
     }
   },
-  "directory": "package"
+  "directory": "python"
 }

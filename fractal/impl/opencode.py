@@ -174,7 +174,7 @@ class OpencodeAgent(Agent):
         return None
 
     def _transcript(self: OpencodeAgent, session: str) -> Optional[pathlib.Path]:
-        """No per-session file exists; opencode persists sessions in SQLite.
+        """Return ``None``: opencode persists sessions in SQLite, not files.
 
         Sessions live in opencode's central ``opencode.db`` (message and
         part tables keyed by session id), so there is no growing file to

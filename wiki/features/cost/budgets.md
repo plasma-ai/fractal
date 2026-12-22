@@ -5,7 +5,7 @@ desc: |
   run cap, the per-iteration and per-step caps, the reserve window that
   steers wind-down before the ceiling, and how remaining headroom is read.
 created: 2026-07-21T04:49:55Z
-updated: 2026-07-21T04:49:55Z
+updated: 2026-12-03T01:43:34Z
 ---
 
 # features/cost/budgets
@@ -63,9 +63,19 @@ the loop enters **RESERVE** when any of these hold:
 
 RESERVE turns the rest of the iteration into wind-down: land state, hand off,
 finish -- no new build work. At the iteration boundary the loop checks the
-reserve state again and, having just run the wind-down, ends the run rather than
-start another iteration that would only re-enter reserve; this boundary stop
-subsumes the hard ceiling. The finish it sends carries a budget-abort reason
+reserve state again and, when the iteration launched a step in reserve mode,
+ends the run rather than start another iteration that would only re-enter
+reserve; this boundary stop subsumes the hard ceiling. An iteration whose last
+step carried spend into the window launched no such step, so the boundary defers
+the end and the next iteration, started without the pacing wait, runs the
+wind-down whole. The deferral comes once per reserve entry, so a wind-down
+iteration that misread its spend at a step's top cannot keep the run going;
+spend that falls back below the window (a cap raised or the reserve cut mid-run)
+re-arms it for the next crossing. The boundary ends the run at once instead when
+spend has reached the ceiling (nothing is left to wind down with) or when no
+next iteration can start (max-iters reached, the run deadline spent, or a stop
+pending): deferring there would trade the budget landing for that other ending.
+The finish it sends carries a budget-abort reason
 (`cost budget reserve reached`, `subtree cost budget reached`, or
 `cost budget exceeded in finish wind-down`), and a budget abort books a clean
 `exited` run end with exit code `0` naming that reason -- a designed landing,
@@ -109,6 +119,11 @@ cached (a stale cache degrades to a warning -- see
 judges every token-priced step's effective model before the run row commits and
 before the paid probe: the first gap (no model, or a model the table cannot
 price) aborts the boot naming its step, so a cap never meets the launch-time
-refusal three times over and reads as a billing outage. The refresh runs whether
-or not a model is configured: a token-priced agent with no model set is priced
-at the served model its session record names.
+refusal three times over and reads as a billing outage. An agent that records no
+spend at all (agy, muse) has no model to set, so every path that would cap it
+refuses by name: init, the retune and config set refuse the cap, a capped parent
+cannot spawn such a child (its children must each set `--max-cost`), start and
+resume refuse a cap written into its config by hand, the boot aborts on any step
+running it under a cap, and a cap armed mid-run fails that step at launch. The
+refresh runs whether or not a model is configured: a token-priced agent with no
+model set is priced at the served model its session record names.

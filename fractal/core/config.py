@@ -17,6 +17,8 @@ from fractal.constants import (
     WORKTREES_FOLDER,
 )
 
+from .agent import command_base, resolve
+
 if typing.TYPE_CHECKING:
     from .node import Node
 
@@ -409,7 +411,9 @@ class Config:
         a ``.`` cache dir (which would clone the whole checkout
         -- as a scope root it is legal, naming the project itself), and
         a ``wiki`` folder :func:`validate_wiki` refuses (the folder every
-        commit admits regardless of scope).
+        commit admits regardless of scope), and a cost cap on an agent
+        that records no spend (it could never trip), when the mapping
+        names the agent.
 
         Args:
             config: The config mapping to validate; the stored
@@ -434,6 +438,24 @@ class Config:
                 raise ValueError(f'{cost_key} must be a number.')
             if not math.isfinite(cost_value):
                 raise ValueError(f'{cost_key} must be a finite number.')
+        # an agent that records no spend can never trip a cost cap; checked
+        # only when the mapping names the agent (a partial one may not) and
+        # the node knows its tree, whose registry resolves the agent (init's
+        # bootstrap writes precede the root key, and Node.init validated the
+        # same values on the parent first)
+        agent = config.get('agent')
+        cap_keys = ('max_cost', 'max_iter_cost', 'max_step_cost')
+        capped = any(config.get(key) is not None for key in cap_keys)
+        rooted = self.get('root') is not None
+        if agent and capped and rooted:
+            base_word = command_base(agent)
+            backend = resolve(base_word, root=self._node.db.path.parent)
+            if not backend.records_cost:
+                raise ValueError(
+                    f'{base_word} records no dollar cost, so a cost cap can'
+                    ' never trip; remove the cost caps and bound the node with'
+                    ' iteration and time caps.'
+                )
         # integer caps must be plain ints (bool excluded, as above) and
         # non-negative; max_iters must be positive (a non-positive cap reads
         # as unlimited in the loop)

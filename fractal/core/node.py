@@ -48,6 +48,7 @@ from fractal.constants import (
 from fractal.typing import PathLike
 
 from . import commit, render, worktree
+from .agent import command_base, resolve
 from .config import (
     DEFAULT_RESERVE_FRACTION,
     RESERVE_PRECISION,
@@ -1283,7 +1284,6 @@ class Node:
             Script output.
 
         """
-        from .agent import command_base, resolve
         from .loop import _STEP_PREFIX
         from .template import (
             _UNRESOLVED_REF,
@@ -1728,6 +1728,16 @@ class Node:
             # typo refuses here with the registry's supported-list error
             base_word = command_base(agent)
             resolved = resolve(base_word, root=parent.db.path.parent)
+            # a capped parent requires every child to carry a cost cap (the
+            # spawn gate), which an agent that records no spend can never trip
+            if not resolved.records_cost:
+                if parent.config.get('max_cost') is not None:
+                    raise ValueError(
+                        f'{base_word} records no dollar cost, so it cannot run'
+                        f' under {parent.branch!r}: a parent with max_cost'
+                        ' requires every child to set --max-cost; pass a'
+                        ' different --agent.'
+                    )
             # inherit the provider route the same way, materializing it only when
             # the child's agent supports routes -- an openrouter-defaulting
             # ancestor must never pin a route on a route-less backend (no raise
@@ -1815,6 +1825,7 @@ class Node:
             # concurrent fan-out cannot each pass the check before any of them takes
             # the lock (a TOCTOU race that would defeat the caps)
             config_values = {
+                'agent': agent,
                 'max_iters': max_iters,
                 'max_depth': max_depth,
                 'max_children': max_children,
@@ -1834,7 +1845,10 @@ class Node:
                 'sync': sync,
                 'detached': detached,
             }
-            self.config.validate(config_values)
+            # checked on the parent, whose tree resolves the agent for the
+            # cost-cap rule -- this node sits at the git root, which may be on
+            # a branch that is no node and so knows no tree
+            parent.config.validate(config_values)
             # rendered overrides validate after preset and inheritance resolve,
             # before any worktree or live seed can be written
             if template_bundle is not None:
@@ -2124,8 +2138,6 @@ class Node:
             Confirmation message.
 
         """
-        from .agent import command_base, resolve
-
         # alias branch
         branch = self.branch
         # a detached checkout (a tag clone, CI, mid-bisect) resolves to the
@@ -2658,8 +2670,6 @@ class Node:
                 no agent, or names one no backend is registered for.
 
         """
-        from .agent import command_base, resolve
-
         self.config.validate()
         # the loop reads this node's own config key, never the ancestor walk
         # -- the steering path can typo or drop it, and the loop's registry
@@ -6360,7 +6370,8 @@ class Node:
 
         Raises:
             ValueError: On a violated cap invariant (user-facing flag
-                spellings), or when the child is missing.
+                spellings), a cost cap on an agent that records no spend,
+                or when the child is missing.
 
         """
         # resolve the child's live config for priors and the merged validation
@@ -6435,6 +6446,7 @@ class Node:
         if effective_step_timeout is None:
             effective_step_timeout = child_config.get('step_timeout')
         merged = {
+            'agent': child_config.get('agent'),
             'max_cost': effective_max_cost,
             'max_iter_cost': effective_iter_cost,
             'max_step_cost': effective_step_cost,
@@ -6806,8 +6818,6 @@ class Node:
                 the base command has no registered backend.
 
         """
-        from .agent import command_base, resolve
-
         # resolve the command, refusing an agentless node
         command = command or self.agent_effective()
         if command is None:

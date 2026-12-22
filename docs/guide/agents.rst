@@ -32,11 +32,23 @@ These backends ship built in:
      - ``openrouter``
      - no
      - no
+   * - ``agy``
+     - Antigravity CLI
+     - —
+     - —
+     - no
+     - no
    * - ``grok``
      - Grok Build CLI
      - ``config.toml``
      - —
      - yes
+     - no
+   * - ``muse``
+     - Muse
+     - —
+     - —
+     - no
      - no
    * - ``opencode``
      - opencode
@@ -52,10 +64,10 @@ These backends ship built in:
      - no
 
 Each backend keeps a per-node config directory at ``<node_dir>/.<name>/``
-(``.claude``, ``.codex``, ...) holding the config file above, seeded at
-``fractal node init`` — a child inherits its parent's live copy, falling
-back to the package seed. Editing that file steers the agent's own
-settings (permissions, default model) for this node only. The agent's
+(``.claude``, ``.codex``, ...). Where the table names a config file,
+``fractal node init`` seeds it from the parent's live copy, falling back to
+the package seed. Editing that file steers the agent's own settings
+(permissions, default model) for this node only. The agent's
 stderr from the latest launch streams to ``<node_dir>/<name>.err``, with
 durable per-failure snapshots under ``<node_dir>/tmp/err/``.
 
@@ -75,20 +87,21 @@ the full key reference):
 ``provider``
    Provider route for the agent (``openrouter``). Unset means the
    vendor-native endpoint. Inherited from the nearest ancestor when
-   unset; backends with no route axis (``grok``, ``opencode``, ``omp``)
-   ignore the key entirely, so a routed ancestor never mis-routes them.
+   unset; backends with no route axis (``agy``, ``grok``, ``muse``,
+   ``opencode``, ``omp``) ignore the key entirely, so a routed ancestor never
+   mis-routes them.
 
 ``model``
    Model id, passed to the agent CLI's model flag. Default: none — the
-   agent then runs on its own config-file default (fractal records that
-   model on the step row but does not pass it on the command line). A
+   agent then runs on its own default (fractal records that model on the
+   step row when known but does not pass it on the command line). A
    routed ``claude`` is the exception: see the openrouter route below.
 
-   A pin is honored or the step fails loudly. The stream driver records
-   every model the agent's stream names; when a completed launch's record
-   does not carry the pin (a gateway slug such as ``anthropic/<id>``, a
-   bare-word alias such as ``opus``, and a dated snapshot all match the
-   id they resolve to — a truncation, variant suffix, or version bump
+   Fractal checks a pin when the backend can identify the model that
+   served the step. The driver records each such model. When a completed
+   launch's record does not carry the pin (a gateway slug such as
+   ``anthropic/<id>``, a bare-word alias such as ``opus``, and a dated snapshot
+   all match the id they resolve to — a truncation, variant suffix, or version bump
    does not), the loop prints ``WARNING: model drop on <step> — pinned
    <model> but <served> served the step``, records a ``model_drop`` event
    with the step's lineage, marks the attempt's step row ``model drop
@@ -148,7 +161,11 @@ Each backend spells the effort flag its own way; fractal translates:
      - ``--effort``
    * - ``codex``
      - ``-c model_reasoning_effort="<level>"``
+   * - ``agy``
+     - ``--effort``
    * - ``grok``
+     - ``--reasoning-effort``
+   * - ``muse``
      - ``--reasoning-effort``
    * - ``opencode``
      - ``--variant``
@@ -162,7 +179,10 @@ claude
 ~~~~~~
 
 Requires the ``claude`` binary (Claude Code CLI) installed and
-authenticated. ``claude`` runs on the user's own config home
+authenticated. Each launch runs ``claude -p`` with the prompt on standard
+input, so a process listing on the host shows the launch flags, the session
+id, and the ``--settings`` JSON, never the prompt. ``claude`` runs on the
+user's own config home
 (``~/.claude``, or ``$CLAUDE_CONFIG_DIR``) — fractal never touches its
 auth or session storage. The node's ``settings.json`` rides the
 ``--settings`` flag and outranks worktree and user settings, so per-node
@@ -188,7 +208,7 @@ host. The model and effort defaults fractal records for a step read the
 same sources. A host whose nodes need the user's configuration (an
 ``apiKeyHelper`` or a provider ``env`` in the user's settings, say) sets
 the ``user_settings`` config key, which drops both flags (see
-:doc:`/configuration`), or moves what nodes need into the station's
+:doc:`/configuration`), or moves what nodes need into the template's
 ``agents/claude/settings.json``.
 
 ``claude`` reports its own USD spend; on a resumed session the figure
@@ -202,6 +222,9 @@ codex
 ~~~~~
 
 Requires the ``codex`` binary (Codex CLI) installed and logged in. Each
+launch passes ``-`` as the prompt argument and feeds the prompt on standard
+input, so a process listing on the host shows the launch flags and the
+worktree path or thread id, never the prompt. Each
 node's ``.codex`` directory serves as its ``CODEX_HOME``, with
 ``auth.json`` symlinked to the global home (``~/.codex``, or
 ``$CODEX_HOME`` when set in the launching environment) — credentials
@@ -229,6 +252,39 @@ bounded probe invocation before the run, because some accounts reject models
 the pricing table can price — a rejection relays ``codex``'s own diagnostic.
 Supports the ``openrouter`` route.
 
+agy
+~~~
+
+Use Antigravity CLI 1.5.20 or newer. Run ``agy`` interactively once to
+sign in. Nodes share your agy settings and conversations under
+``~/.gemini``. There is no per-node config file. For API key
+authentication, set ``modelProvider`` to ``gemini`` and export
+``GEMINI_API_KEY``. For Application Default Credentials, set
+``AGY_ADC_AUTH=true``. With an existing tmux server, make sure the
+variables are set in its environment or use ``fractal node start --headless``
+to inherit them from the launching shell.
+
+Fractal leaves permissions, execution mode and sandbox settings to agy.
+A worktree separates branches and imposes no access controls. Check
+your agy settings before launching unattended work. A tool that needs
+approval can be skipped even when the turn succeeds. Check the loop
+output for failed tool calls and ``<node_dir>/agy.err`` for CLI notices.
+Grant only the access the task needs.
+
+Each invocation sends one user frame on standard input with
+``--input-format stream-json --output-format stream-json``. The prompt
+stays off the command line. ``--disable-slash-commands`` keeps a leading
+slash literal. agy creates the conversation and ``--conversation`` resumes
+it in place. Headless sessions cannot be forked. A missing conversation,
+a different conversation id or a stream that ends without a result fails
+the step. A retry keeps the requested id.
+
+The stream echoes the model flag without identifying the model that
+served the step. Fractal records the pin when set and cannot verify a
+model change from that echo. Token counts are cumulative and carry no
+dollar amount. Steps record no cost and dollar caps are refused (see
+`Costs`_). Use time or iteration limits instead.
+
 grok
 ~~~~
 
@@ -242,6 +298,34 @@ pricing only as a fallback, so a run with a ``grok`` step refreshes a price
 table older than a day at run start. ``grok`` reports no tool activity on its
 stream and suppresses reasoning output, so a quiet pane during a ``grok``
 step is normal.
+
+muse
+~~~~
+
+Requires the ``muse`` binary (Muse) installed and logged in. muse runs
+on the user's own config, login, and session store (its XDG config and
+data homes, ``~/.config/muse`` and ``~/.local/share/muse`` by default),
+shared with interactive muse sessions as claude nodes share
+``~/.claude``. Fractal sets no environment for it: muse reads only the
+generic XDG homes, which git, gh, and uv read too, so relocating them
+per node would hide those tools' user config from every muse step.
+There is no per-node config file; node pins travel as flags. Runs
+headlessly as
+``muse exec --json --yolo``: ``--yolo`` disables approval and muse's
+own sandbox and trusts the worktree, so every tool call is
+auto-approved. Only launch muse nodes whose task you would trust
+unsupervised, preferably on a sandboxed or disposable host.
+Fractal mints the session id and stamps it on the step row.
+``muse exec --session-id`` adopts it, and a later exec with the same id
+resumes the session in place. ``muse`` sessions cannot be forked. Its
+stream carries per-model token totals but no dollar figure (the totals
+ride the session transcript; the ledger has no token column and persists
+none of them), so steps record no cost. That matches a subscription
+login; a pay-as-you-go login (an API key) spends real money per token,
+which fractal neither records nor caps. Every cost cap on a muse node is
+refused
+instead of arming a ceiling that could never trip (see `Costs`_) — bound
+muse nodes with iteration and time caps.
 
 opencode
 ~~~~~~~~
@@ -295,7 +379,8 @@ Before its first iteration, a run fails fast when the node cannot
 possibly work:
 
 - under a cost cap, every token-priced step's effective model must be in
-  the price table (the first gap names its step);
+  the price table (the first gap names its step), and no step may run an
+  agent that records no dollar cost (``agy``, ``muse``);
 - the agent binary must be on ``PATH``;
 - an ``openrouter``-routed node must have ``OPENROUTER_API_KEY`` set;
 - ``codex`` with an explicit model runs its acceptance probe, and a probe
@@ -409,7 +494,8 @@ From the user's point of view:
   stream; ``codex`` — and ``claude`` behind ``openrouter`` — are priced
   from token counts against the pricing cache
   (``~/.fractal/pricing.json``, LiteLLM's public price table, fetched at
-  run start and refreshed daily during long runs).
+  run start and refreshed daily during long runs); ``agy`` and ``muse``
+  report no dollar figure at all, so their steps record no cost.
 - **Only claude enforces the per-step cap in-flight.** The loop enforces
   ``max_cost`` and ``max_iter_cost`` between launches for every backend,
   but ``max_step_cost`` is a hard limit only for ``claude``
@@ -418,7 +504,13 @@ From the user's point of view:
 - **A cost cap requires trackable spend.** On a token-priced or routed
   agent the model must be set and present in the pricing table, or the
   run aborts at preflight naming the step; a step file edited mid-run to
-  such a model fails at launch with a specific error.
+  such a model fails at launch with a specific error. On ``agy`` and
+  ``muse``, which record no dollar figure at all, every cost cap is refused:
+  ``node init``, ``node update`` and ``node config set`` refuse the cap, a
+  capped node cannot spawn an agy or muse child (its children must each set
+  ``--max-cost``), ``node start`` refuses a cap written into the config by
+  hand, the run aborts at preflight on such a step, and a cap armed mid-run
+  fails the next such step at launch.
 
 Sessions and transcripts
 ------------------------
@@ -461,9 +553,9 @@ The reply's closing line shows the turn's own cost: a resumed or forked
 ``claude`` session's result figure counts on from the total Claude Code
 saved for the session, which the chat takes off as the loop does (``$?``
 when that total cannot be read).
-Because ``codex`` cannot fork, ``--current`` and the forking
-``--session`` form fail on ``codex`` nodes; continue a ``codex`` thread
-with ``--session <id> --resume``.
+Because ``codex``, ``agy``, and ``muse`` cannot fork, ``--current`` and the
+forking ``--session`` form fail on their nodes; continue such a thread with
+``--session <id> --resume``.
 
 For direct inspection, each backend persists transcripts in its own
 layout:
@@ -479,10 +571,16 @@ layout:
        (under ``$CLAUDE_CONFIG_DIR`` when set)
    * - ``codex``
      - ``<node_dir>/.codex/sessions/<y>/<m>/<d>/rollout-*-<session>.jsonl``
+   * - ``agy``
+     - ``~/.gemini/antigravity-cli/brain/<session>/.system_generated/logs/transcript.jsonl``
+       (only for conversations recorded for this node)
    * - ``grok``
      - ``<node_dir>/.grok/sessions/<encoded-worktree-path>/<session>/events.jsonl``
    * - ``omp``
      - ``<node_dir>/.omp/sessions/*/*_<session>.jsonl``
+   * - ``muse``
+     - ``~/.local/share/muse/sessions/<y>/<m>/<d>/<session>/session.jsonl``
+       (under ``$XDG_DATA_HOME/muse`` when set)
    * - ``opencode``
      - none — sessions live in opencode's central database
 
@@ -496,7 +594,7 @@ Adding a backend
 A backend is one implementation module — invocation argv, stream parser,
 transcript layout, capability attributes — registered by name in the
 `fractal.core.agent` registry, alongside the built-in
-``fractal/impl/{claude,codex,grok,opencode,omp}.py`` modules. An embedding
+``fractal/impl/{claude,codex,agy,grok,muse,opencode,omp}.py`` modules. An embedding
 application registers in process with `fractal.core.agent.register`; a
 tree can also carry an ``agents.py`` hook file in its root node's data
 directory, whose exported `fractal.core.agent.Agent` subclasses register

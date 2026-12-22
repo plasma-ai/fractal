@@ -21,15 +21,16 @@ with live in a terminal UI.
 ![fractal TUI dashboard](https://raw.githubusercontent.com/plasma-ai/fractal/main/docs/_static/tui.png)
 
 > [!WARNING]
-> **Nodes run their agent without permission prompts by default.** Unattended
-> loops cannot stop to ask, so every seeded agent config disables the approval
-> gate — Claude `bypassPermissions`, Codex `danger-full-access`, Grok
-> `--always-approve`, opencode `--auto`, omp `--yolo`. A node can therefore run
-> any command its agent decides to run, with your credentials and your machine's
-> reach. The per-node `git worktree` isolates the *branch* it commits to, not
-> the filesystem, the network, or anything else outside it. Only launch nodes
-> whose task you would trust to run unsupervised, and prefer a sandboxed or
-> otherwise disposable host for anything else.
+> **Nodes run unattended.** Most backends disable approval prompts by default —
+> Claude `bypassPermissions`, Codex `danger-full-access`, Grok
+> `--always-approve`, Muse `--yolo`, opencode `--auto`, omp `--yolo`.
+> Antigravity (`agy`) uses your CLI permission and sandbox settings. Depending
+> on those settings, a tool may be denied or a node may run any command its
+> agent decides to run, with your credentials and your machine's reach. The
+> per-node `git worktree` isolates the *branch* it commits to, not the
+> filesystem, the network, or anything else outside it. Only launch nodes whose
+> task you would trust to run unsupervised, and prefer a sandboxed or otherwise
+> disposable host for anything else.
 
 ______________________________________________________________________
 
@@ -93,7 +94,7 @@ for the current project only):
 fractal install [--link]
 ```
 
-After upgrading the package, re-run `fractal install` to refresh the copied
+After upgrading the package, re-run the install command to refresh the copied
 skills (pass `--link` for symlinked install).
 
 ## Usage
@@ -105,12 +106,13 @@ parent. Agents iterate in tmux sessions (or, with `--headless`, in detached
 process groups), and all state (runs, iters, steps, costs, signals) is tracked
 in a local SQLite database.
 
-Five agent backends are supported — Claude Code (`claude`), Codex (`codex`),
-Grok Build (`grok`), OpenCode (`opencode`), and Oh My Pi (`omp`) — selected per
-node with `--agent` (children inherit it). Claude and Codex can additionally
-route through OpenRouter with `--provider=openrouter`, which authenticates via
-`OPENROUTER_API_KEY` from the launching shell; OpenCode and Oh My Pi reach
-OpenRouter natively through their own `openrouter/<author>/<model>` model ids.
+Seven agent backends are supported — Claude Code (`claude`), Codex (`codex`),
+Antigravity (`agy`), Grok Build (`grok`), Muse (`muse`), OpenCode (`opencode`),
+and Oh My Pi (`omp`) — selected per node with `--agent` (children inherit it).
+Claude and Codex can additionally route through OpenRouter with
+`--provider=openrouter`, which authenticates via `OPENROUTER_API_KEY` from the
+launching shell; OpenCode and Oh My Pi reach OpenRouter natively through their
+own `openrouter/<author>/<model>` model ids.
 
 Use the `/fractal` skill to spawn and manage agent nodes. The `fractal` CLI is
 also available directly — run `fractal --help` and `fractal <command> --help` to
@@ -149,7 +151,8 @@ Parameters the skill interprets from the directive:
   `anthropic/claude-sonnet-4.6` when routed through OpenRouter)
 - **`effort`**: reasoning-effort override; when omitted, the Claude and Codex
   seeds' own pinned level (`high`) applies rather than the vendor default, while
-  Grok, OpenCode, and Oh My Pi fall back to the vendor default
+  Antigravity, Grok, Muse Code, OpenCode, and Oh My Pi fall back to the vendor
+  default
 - **`max-iters`**: per-run iteration cap
 - **`max-depth`**: maximum child node nesting depth
 - **`max-children`**: maximum direct child nodes
@@ -177,9 +180,11 @@ Parameters the skill interprets from the directive:
 
 ### Install
 
-Run `install.sh` in the package root. With no environment active it creates and
-uses a local `.venv`; with one active (e.g. pyenv) it installs into that
-environment (editable), without recreating it:
+Run `install.sh` with no active virtual environment to sync the project
+environment (`.venv` by default, or `UV_PROJECT_ENVIRONMENT`). With an
+environment active, the script syncs it in place and can remove packages outside
+the requested groups. In a Git checkout it installs the hooks from the same
+environment. Linked worktrees share these hooks.
 
 ```bash
 ./install.sh --all-extras --groups=test,lint,type
@@ -187,14 +192,14 @@ environment (editable), without recreating it:
 
 Run `./install.sh --help` for all options. Alternatively, run
 `uv sync --all-extras --group test --group lint --group type` and
-`uv run pre-commit install` to set up the environment manually.
+`uv run --no-sync pre-commit install` to set up the environment manually.
 
 Installing a dependency as editable (e.g. a sibling package) is left to the
 caller: `uv pip install --editable <path>`.
 
-With an editable install, `fractal install --link` symlinks the bundled skill
-into the agent skill directories instead of copying it, so skill edits apply
-without re-running the install.
+With an editable install, the install command's `--link` option symlinks the
+bundled skill into the agent skill directories instead of copying it, so skill
+edits apply without re-running the install.
 
 Once installed, run tools with `uv run --no-sync <command>`, or activate the
 environment first (`source .venv/bin/activate`).

@@ -72,7 +72,7 @@ Options:
                                        bundle; each surface the bundle carries
                                        overrides its inherit-or-package source
     --agent=<agent>                    Agent type
-                                       (currently claude, codex, grok, opencode, or omp)
+                                       (currently claude, codex, agy, grok, muse, opencode, or omp)
     --provider=<provider>              Provider route for the agent (e.g. openrouter)
     --model=<model>                    Model override (passed to agent CLI via --model)
     --effort=<effort>                  Reasoning-effort override (passed to agent CLI)
@@ -759,11 +759,18 @@ else
 fi
 
 if [[ ! -f "$MEMORY_DIR/_index.md" ]]; then
+    # the identifier rule allows '.', so a non-markdown file keeps its extension
+    MEMORY_SETTINGS='{"naming": {"validate": ["ascii", "identifier"], "allow": "."}}'
+    # a fresh seed or reset can discard a previous node's memory. Seed the
+    # settings first: wiki init protects missing files that Git still tracks.
+    if [[ "$FRESH" == true || "$RESET" == true ]]; then
+        mkdir "$MEMORY_DIR"
+        mkdir "$MEMORY_DIR/.wiki"
+        printf '%s\n' "$MEMORY_SETTINGS" >"$MEMORY_DIR/.wiki/settings.json"
+    fi
     # --quiet: drop wiki's own "Initialized wiki at ..." line so the
-    # created-memory message below is the single user-facing line; the
-    # identifier rule allows '.', so a non-markdown file keeps its extension
-    wiki init --quiet --path="$MEMORY_DIR" \
-        --settings='{"naming": {"validate": ["ascii", "identifier"], "allow": "."}}'
+    # created-memory message below is the single user-facing line
+    wiki init --quiet --path="$MEMORY_DIR" --settings="$MEMORY_SETTINGS"
     echo "Created memory wiki at $MEMORY_DIR"
 fi
 

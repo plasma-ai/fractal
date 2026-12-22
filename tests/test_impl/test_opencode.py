@@ -55,14 +55,14 @@ def test_capability_flags_report_provider_facts_opencode(node_with_db: Node) -> 
     backend = OpencodeAgent(node_with_db, 'opencode')
     assert backend.name == 'opencode'
     assert backend.config_file == 'opencode.json'
-    assert backend.can_fork
-    assert backend.mints_session
-    assert not backend.needs_pricing
+    assert backend.can_fork is True
+    assert backend.mints_session is True
+    assert backend.needs_pricing is False
     assert backend.cost_scope == 'call'
-    assert not backend.enforces_budget
+    assert backend.enforces_budget is False
     # opencode emits a result per step_finish (many per turn); the chat close
     # gate keys on this so only a final result ends the turn
-    assert backend.results_per_step
+    assert backend.results_per_step is True
     # a cost-reporting agent tracks spend with or without a model
     assert backend.tracks_cost()
     assert backend.tracks_cost('anything')
@@ -91,7 +91,7 @@ def test_parser_maps_the_stream_protocol_opencode() -> None:
     assert tool.tool == 'bash'
     assert cost.cost == pytest.approx(0.01)
     # the stop reason closes the invocation authoritatively
-    assert result.final
+    assert result.final is True
     assert result.cost == pytest.approx(0.01)
     assert result.duration is not None
     assert result.duration >= 0.0
@@ -126,7 +126,7 @@ def test_parser_accumulates_step_finish_cost() -> None:
     # mid-run closes stay running estimates; the stop reason settles it
     assert finals == [False, True]
     assert parser.cost == pytest.approx(0.03)
-    assert parser.final
+    assert parser.final is True
 
 
 def test_parser_costless_step_records_no_cost() -> None:

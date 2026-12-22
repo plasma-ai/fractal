@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import importlib
@@ -12,10 +13,11 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import typing
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Optional, Union
+from typing import IO, Any, Optional, Union
 
 from fractal.exceptions import AbstractMethodError, AgentStreamError
 
@@ -44,7 +46,9 @@ __all__ = [
 _AGENTS: dict[str, Union[str, type[Agent]]] = {
     'claude': 'fractal.impl.claude:ClaudeAgent',
     'codex': 'fractal.impl.codex:CodexAgent',
+    'agy': 'fractal.impl.agy:AgyAgent',
     'grok': 'fractal.impl.grok:GrokAgent',
+    'muse': 'fractal.impl.muse:MuseAgent',
     'opencode': 'fractal.impl.opencode:OpencodeAgent',
     'omp': 'fractal.impl.omp:OmpAgent',
 }
@@ -232,8 +236,10 @@ class Invocation:
     the launch reaches ``session``: ``'fresh'`` starts it, while
     ``'resume'`` and ``'fork'`` continue its history, and with it any
     spend the provider counts its result figure on from
-    (``Agent.cost_baseline``). Pure serializable data: a host can ship it
-    to any executor.
+    (``Agent.cost_baseline``). ``stdin`` is the text the launch feeds the
+    process on standard input (a backend that reads its prompt there keeps
+    it off the process command line), and ``None`` detaches stdin. Pure
+    serializable data: a host can ship it to any executor.
     """
 
     # base command name (DB/session-map key)
@@ -244,6 +250,8 @@ class Invocation:
     # values of None mean 'pop this key from the composed spawn env'
     env: Optional[Mapping[str, Optional[str]]] = None
     session: Optional[str] = None
+    # text fed on standard input (None = detached)
+    stdin: Optional[str] = None
     # 'fresh' | 'resume' | 'fork'
     mode: str = 'fresh'
 
@@ -395,6 +403,13 @@ class StreamParser:
         self.budget_stopped: bool = False
         self.errors: list[str] = []  # stream-borne errors, settled by finalization
 
+    def bind(self: StreamParser, process: subprocess.Popen) -> None:
+        """Bind launch facts before the first frame can stamp a session.
+
+        Parsers may be created before or after spawn. The driver binds
+        the process once before feeding lines from a live launch.
+        """
+
     def feed(self: StreamParser, line: str) -> list[StreamEvent]:
         """Parse one stdout line into normalized events. Hook for backends."""
         raise AbstractMethodError(self)
@@ -439,6 +454,10 @@ class Agent:
     # refused figure) via the LiteLLM cache; the run start refreshes a cache
     # past the loop's refresh age, and a failed fetch only warns
     wants_pricing: bool = False
+    # False when no launch can record spend (the stream carries no dollar
+    # figure and no pricing applies): a cost cap on it could never trip, so
+    # every cap path refuses the backend by name
+    records_cost: bool = True
     # 'call' (per-invocation figures) or 'thread' (cumulative totals settled
     # against prior sibling steps)
     cost_scope: str = 'call'
@@ -568,7 +587,9 @@ class Agent:
         owns minting (uuid4; already lowercase).
 
         Args:
-            prompt: The prompt text (the subprocess's only input).
+            prompt: The prompt text, the subprocess's only input (the
+                backend passes it as the invocation's ``stdin`` text or
+                in argv).
             session: Session to resume or fork; ``None`` starts fresh.
             fork: Fork ``session`` instead of resuming it in place.
             model: Model override for this invocation.
@@ -678,11 +699,17 @@ class Agent:
         public verb; ``session`` is the minted or supplied id (``None``
         only when the agent mints its own).
 
-        Override in a backend to build the provider command::
+        Override in a backend to build the provider command, with the
+        prompt riding stdin so it stays off the process command line::
 
             def _invocation(self, prompt, *, mode, session, model, effort, budget):
-                argv = (*self.parts, '-p', prompt, '--resume', session)
-                return Invocation(agent=self.name, argv=argv, cwd=self.node.worktree)
+                argv = (*self.parts, '-p', '--resume', session)
+                return Invocation(
+                    agent=self.name,
+                    argv=argv,
+                    cwd=self.node.worktree,
+                    stdin=prompt,
+                )
         """
         raise AbstractMethodError(self)
 
@@ -712,13 +739,14 @@ class Agent:
         """Hook for process creation.
 
         Default: ``subprocess.Popen`` with the invocation's
-        argv/cwd/env, ``stdin=DEVNULL`` (the prompt is the only input
-        channel), and ``stdout=PIPE`` in text mode for ``stream``.
+        argv/cwd/env, its ``stdin`` text on standard input (``DEVNULL``
+        when ``None``), and ``stdout=PIPE`` in text mode for ``stream``.
 
         A backend may bind per-process accounting here (codex captures its
         rollout window around the launch), so a host override rewrites the
         invocation and delegates to ``super()._spawn`` rather than calling
-        ``Popen`` itself. Override in a host to redirect execution::
+        ``Popen`` itself (an override that does must feed the ``stdin``
+        text). Override in a host to redirect execution::
 
             def _spawn(self, invocation, **kwargs):
                 wrapped = dataclasses.replace(
@@ -727,21 +755,35 @@ class Agent:
                 )
                 return super()._spawn(wrapped, **kwargs)
         """
-        return subprocess.Popen(
-            invocation.argv,
-            cwd=invocation.cwd,
-            # a spawned invocation is composed, so its env holds no None
-            # values (the pre-compose Mapping type is wider than Popen's)
-            env=invocation.env,  # type: ignore[arg-type]
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            text=True,
-            # agent output is parsed/logged, not trusted: a non-UTF-8 byte must
-            # decode leniently, not crash the stream reader (the parser already
-            # tolerates wire noise)
-            errors='replace',
-            **kwargs,
-        )
+        # feed the stdin text from an unlinked temporary file, never a pipe:
+        # claude gives up on a stdin with no data within 3s, and a file holds
+        # the whole text at exec, with no writer to schedule or to block on a
+        # full pipe while the child writes its stdout first; the parent's
+        # handle closes once Popen returns (the child holds its own)
+        with contextlib.ExitStack() as stack:
+            feed: Union[int, IO[bytes]] = subprocess.DEVNULL
+            if invocation.stdin is not None:
+                feed = stack.enter_context(tempfile.TemporaryFile())
+                # utf-8 with surrogateescape, as an argv word encodes, so the
+                # agent reads the bytes a command-line prompt would carry
+                feed.write(invocation.stdin.encode('utf-8', 'surrogateescape'))
+                feed.flush()
+                feed.seek(0)
+            return subprocess.Popen(
+                invocation.argv,
+                cwd=invocation.cwd,
+                # a spawned invocation is composed, so its env holds no None
+                # values (the pre-compose Mapping type is wider than Popen's)
+                env=invocation.env,  # type: ignore[arg-type]
+                stdin=feed,
+                stdout=subprocess.PIPE,
+                text=True,
+                # agent output is parsed/logged, not trusted: a non-UTF-8 byte must
+                # decode leniently, not crash the stream reader (the parser already
+                # tolerates wire noise)
+                errors='replace',
+                **kwargs,
+            )
 
     def parser(self: Agent, *, model: Optional[str] = None) -> StreamParser:
         """Return a fresh stream parser (constructed from ``__parser__``)."""
@@ -846,6 +888,8 @@ class Agent:
         # fresh parser per call; state accumulates for attribution after draining
         parser = self.parser(model=model)
         parser.baseline = baseline
+        if process is not None:
+            parser.bind(process)
 
         def frames() -> Iterable[list[StreamEvent]]:
             for line in lines:
@@ -1197,8 +1241,11 @@ class Agent:
 
         Never conflates zero with unknowable: cost-reporting agents
         always track; token-priced agents track only a model present in
-        the pricing cache.
+        the pricing cache; an agent that records no spend never tracks.
         """
+        # agents that record no spend have no figure to track
+        if not self.records_cost:
+            return False
         # cost-reporting agents carry their own figures on the stream
         if not self.needs_pricing:
             return True

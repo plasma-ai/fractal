@@ -129,6 +129,20 @@ _UNAVAILABLE_BACKOFF_CAP_SECONDS = _BILLING_BACKOFF_CAP_SECONDS
 # a fetch per iteration
 _PRICING_MAX_AGE = '24h'
 
+# the cost-cap refusals the boot scan and the step launch share, each split
+# into the gap the boot persists alone as the run row's short reason and the
+# remedy that rides stderr with it -- the step row's reason carries both
+_UNRECORDED_GAP = (
+    '{agent} in {step} records no dollar cost, so a cost cap can never trip'
+)
+_UNRECORDED_REMEDY = (
+    'remove the cost caps and bound the run with iteration and time caps'
+)
+_NO_MODEL_GAP = 'a cost cap requires a model for {agent} in {step}'
+_NO_MODEL_REMEDY = 'set --model or model: to a priced model'
+_UNPRICED_GAP = 'cost cap set but model {model!r} ({step}) has no pricing entry'
+_UNPRICED_REMEDY = 'set a priced model or remove the cost cap'
+
 # the dash-segment widths a dated model snapshot stamps: one YYYYMMDD run,
 # or a dashed YYYY-MM-DD (a dotted date normalizes to the same three) -- the
 # whole tail must be the stamp, so a version bump ahead of a date
@@ -428,6 +442,11 @@ class Loop:
         self._resume_step: Optional[int] = None
         self._resume_mode = resume
         self._reserve = False
+        # whether a step of this iteration launched in reserve mode, and the
+        # iteration whose boundary deferred the run's reserve end (at most one
+        # per reserve entry) -- both read by the reserve boundary
+        self._reserve_launched = False
+        self._reserve_deferred_at: Optional[int] = None
         self._budget_hit = False
         self._budget_reason = ''
         self._budget_stem = ''
@@ -868,6 +887,7 @@ class Loop:
         self._needs_pricing = False
         wants_pricing = False
         priced: list[tuple[pathlib.Path, Agent, str]] = []
+        unrecorded: list[tuple[pathlib.Path, Agent]] = []
         for path in sorted((node.node_dir / 'steps').glob('*.md')):
             # step files are hand-edited: a bad byte must abort through the
             # machinery below -- a bare UnicodeDecodeError names a byte
@@ -884,7 +904,9 @@ class Loop:
                 backend = node.agent(command, step.provider)
             except ValueError:
                 continue
-            if not backend.tracks_cost():
+            if not backend.records_cost:
+                unrecorded.append((path, backend))
+            elif not backend.tracks_cost():
                 if backend.needs_pricing or backend.provider is not None:
                     self._needs_pricing = True
                     priced.append((path, backend, step.model or self._node_model))
@@ -927,22 +949,23 @@ class Loop:
         # instant zero-cost failures would read as a billing outage
         caps = (self._max_cost, self._max_iter_cost, self._max_step_cost)
         if any(cap is not None for cap in caps):
+            # a backend that records no spend can never trip a cap,
+            # whatever its model
+            for path, backend in unrecorded:
+                gap = _UNRECORDED_GAP.format(agent=backend.name, step=path.name)
+                print(f'Error: {gap}; {_UNRECORDED_REMEDY}', file=sys.stderr)
+                self._abort_preflight(gap)
             for path, backend, model in priced:
                 if backend.tracks_cost(model or None):
                     continue
                 # the gap alone is the short reason the run row persists;
                 # the remedy rides stderr with it
                 if not model:
-                    gap = (
-                        f'a cost cap requires a model for {backend.name} in {path.name}'
-                    )
-                    remedy = 'set --model or model: to a priced model'
+                    gap = _NO_MODEL_GAP.format(agent=backend.name, step=path.name)
+                    remedy = _NO_MODEL_REMEDY
                 else:
-                    gap = (
-                        f'cost cap set but model {model!r} ({path.name})'
-                        f' has no pricing entry'
-                    )
-                    remedy = 'set a priced model or remove the cost cap'
+                    gap = _UNPRICED_GAP.format(model=model, step=path.name)
+                    remedy = _UNPRICED_REMEDY
                 print(f'Error: {gap}; {remedy}', file=sys.stderr)
                 self._abort_preflight(gap)
         # provider preflight via the seam: the binary must be on PATH, and a
@@ -1703,6 +1726,10 @@ class Loop:
             # path fires the failure pairing for it
             self._iteration_event = iteration_event
 
+            # no step of this iteration has launched in reserve mode yet (a
+            # failed setup launches none)
+            self._reserve_launched = False
+
             # run setup -- setup.sh is the mutable, agent-editable node copy,
             # so a bad edit must record a clean iteration failure (and run the
             # commit backstop + iteration close below), not abort the whole
@@ -1830,12 +1857,13 @@ class Loop:
                 self._setup_abort = True
                 break
 
-            # total-cost reserve stop: the just-finished iteration ran the
-            # RESERVE wind-down, so if the run has entered the reserve window
-            # end it here rather than start another iteration that would only
-            # re-enter reserve (this subsumes the hard ceiling at the
-            # boundary); the finish it sends is caught by the finish check
-            # just below, which drains children and breaks the loop
+            # total-cost reserve stop: in the reserve window, end the run after
+            # an iteration that launched a step in RESERVE rather than start
+            # another that would only re-enter reserve (a crossing in the
+            # iteration's last step defers the end once, for a wind-down
+            # iteration; this subsumes the hard ceiling at the boundary); the
+            # finish it sends is caught by the finish check just below, which
+            # drains children and breaks the loop
             self._check_reserve_boundary()
 
             # check signals after iteration (pause first, mirroring
@@ -1848,6 +1876,12 @@ class Loop:
                 break
             if self._check_stop():
                 break
+
+            # a deferred reserve end starts its wind-down iteration at once: a
+            # pacing wait would let the run deadline or a stop end the run on
+            # another reason first
+            if self._reserve_deferred_at == self._iter:
+                continue
 
             # sleep between iterations -- the pacing knobs re-read at their
             # natural boundary (this sleep call), so a mid-run retune of
@@ -2225,6 +2259,10 @@ class Loop:
                 self._steer_capped = False
                 duration = int(time.monotonic() - step_start)
                 failed = False
+                # a launch in reserve mode is the run's wind-down (the reserve
+                # boundary ends the run only after one)
+                if self._reserve and self._step_launched:
+                    self._reserve_launched = True
 
                 # the first stuck launch ends its row stopped and relaunches
                 # the step on its session; stuck again after the steer, by
@@ -2794,25 +2832,21 @@ class Loop:
 
         # a cost cap requires spend the loop can track: token-priced and
         # routed agents price from token counts, so a cap needs a priceable
-        # model (cost-reporting natives always track)
+        # model (cost-reporting natives always track; an agent that records
+        # no spend never does, and a cap armed mid-run reaches it here)
         caps = (self._max_cost, self._max_iter_cost, self._max_step_cost)
         any_cap = any(cap is not None for cap in caps)
         if not agent.tracks_cost(step_model or None) and any_cap:
-            if not step_model:
-                msg = (
-                    f'a cost cap requires a model for {agent.name} in'
-                    f' {step.path.name}; set --model or model: to a priced'
-                    f' model'
-                )
-                print(f'Error: {msg}', file=sys.stderr)
-                return close(
-                    StepResult(status='failed', exit_code=1, reason=_one_line(msg))
-                )
-            msg = (
-                f'cost cap set but model {step_model!r} has no'
-                f' pricing entry; set a priced model or remove the cost'
-                f' cap'
-            )
+            if not agent.records_cost:
+                gap = _UNRECORDED_GAP.format(agent=agent.name, step=step.path.name)
+                remedy = _UNRECORDED_REMEDY
+            elif not step_model:
+                gap = _NO_MODEL_GAP.format(agent=agent.name, step=step.path.name)
+                remedy = _NO_MODEL_REMEDY
+            else:
+                gap = _UNPRICED_GAP.format(model=step_model, step=step.path.name)
+                remedy = _UNPRICED_REMEDY
+            msg = f'{gap}; {remedy}'
             print(f'Error: {msg}', file=sys.stderr)
             return close(
                 StepResult(status='failed', exit_code=1, reason=_one_line(msg))
@@ -4485,12 +4519,18 @@ class Loop:
     def _check_reserve_boundary(self: Loop) -> bool:
         """Iteration-boundary reserve stop; triggers the run's wind-down.
 
-        End the run once spend enters the total-cost reserve window, so
-        the just-finished wind-down iteration is the last (a new one
-        would only re-enter reserve); keyed on subtree spend (>=
-        ``max_cost`` minus reserve), not the clamped remaining reader,
-        so it also catches an over-ceiling overshoot; subsumes the
-        boundary hard ceiling; soft, recursive.
+        End the run once spend is in the total-cost reserve window and
+        the just-finished iteration launched a step in reserve mode, so
+        that wind-down iteration is the last (a new one would only
+        re-enter reserve). One whose last step crossed into the window
+        launched none, so the end defers once per reserve entry for a
+        wind-down iteration -- unless spend is at the ceiling (nothing
+        left to wind down with) or no next iteration can start (the run
+        would end on max-iters, its deadline, or a stop instead of its
+        budget). Keyed on subtree spend (>= ``max_cost`` minus reserve),
+        not the clamped remaining reader, so it also catches an
+        over-ceiling overshoot; subsumes the boundary hard ceiling; soft,
+        recursive.
         """
         # read the caps live: a cap granted (or retuned) mid-iteration must
         # reach this very probe, not wait for the iteration top; a malformed
@@ -4515,6 +4555,26 @@ class Loop:
             if unpriced:
                 self._warn_unpriced_spend(unpriced)
         if spent >= float(self._max_cost) - self._reserve_budget:
+            # the gates a next iteration must pass, read live like the loop
+            # top's (a malformed max_iters keeps the prior value)
+            try:
+                max_iters = int(self.node.config.get('max_iters') or -1)
+            except (TypeError, ValueError, OverflowError):
+                max_iters = self._max_iters
+            last_iter = max_iters > 0 and self._iter >= max_iters
+            expired = self._run_end_epoch > 0 and time.time() >= self._run_end_epoch
+            no_next = last_iter or expired or self._signal('stop')
+            # one deferral per reserve entry, and none at the ceiling
+            deferred = self._reserve_deferred_at is not None
+            at_ceiling = spent >= float(self._max_cost)
+            if not (self._reserve_launched or deferred or at_ceiling or no_next):
+                self._reserve_deferred_at = self._iter
+                print(
+                    f'=== Total cost budget reserve reached'
+                    f' (${spent:.4f} of ${self._max_cost_label} spent),'
+                    f' winding down for one iteration in reserve mode ==='
+                )
+                return False
             self._send_budget_finish(
                 f'Total cost budget reserve reached'
                 f' (${spent:.4f} of ${self._max_cost_label} spent), ending run',
@@ -4524,6 +4584,9 @@ class Loop:
                 stem='cost budget reserve reached',
             )
             return True
+        # spend back below the window (a cap raised or the reserve cut
+        # mid-run) re-arms the deferral for the next crossing
+        self._reserve_deferred_at = None
         return False
 
     def _send_budget_finish(

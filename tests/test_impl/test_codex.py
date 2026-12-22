@@ -48,8 +48,7 @@ from fractal.exceptions import AgentStreamError
 from fractal.impl import codex
 from fractal.impl.codex import CodexAgent, CodexParser
 from tests._helpers import _alive, _kill_tagged
-
-from .rollouts import resumed_thread, spawned_thread, spawning_thread
+from tests.rollouts import resumed_thread, spawned_thread, spawning_thread
 
 __all__ = [
     'test_capability_flags_report_provider_facts_codex',
@@ -371,11 +370,11 @@ def test_capability_flags_report_provider_facts_codex(
     backend = CodexAgent(node_with_db, 'codex')
     assert backend.name == 'codex'
     assert backend.config_file == 'config.toml'
-    assert not backend.can_fork
-    assert backend.mints_session
-    assert backend.needs_pricing
+    assert backend.can_fork is False
+    assert backend.mints_session is True
+    assert backend.needs_pricing is True
     assert backend.cost_scope == 'call'
-    assert not backend.enforces_budget
+    assert backend.enforces_budget is False
     # a token-priced agent tracks spend only with a priced model
     monkeypatch.setattr(pricing, '_load', lambda: _PRICING)
     assert backend.tracks_cost('o3')
@@ -445,7 +444,7 @@ def test_parser_never_prices_unbound_wire_totals() -> None:
     assert not events
     (result,) = parser.finish()
     assert result.kind == 'result'
-    assert result.final
+    assert result.final is True
     assert result.cost is None
     assert parser.cost is None
 
@@ -670,7 +669,7 @@ def test_stream_without_process_records_session_but_not_wire_cost(
     assert node.sessions.get('codex') == 'thr_abc'
     assert result.session == 'thr_abc'
     assert result.cost is None
-    assert not result.final
+    assert result.final is False
 
 
 def test_stream_detached_keeps_session_unpersisted_codex(node_with_db: Node) -> None:
@@ -716,7 +715,7 @@ def test_stream_prices_each_invocation_from_its_own_rollout_records(
     assert result.session == _SESSION
     assert result.model == _MODEL
     assert result.cost == pytest.approx(_FRESH_COST)
-    assert result.final
+    assert result.final is True
     # the resumed run prices only the record it appended (_RESUMED_USAGE)
     second = _named_step(backend, 'SECOND')
     command = _command(backend, resumed, _RESUMED_WIRE, resume=True)
@@ -1438,7 +1437,7 @@ def test_nonzero_exit_closes_unpriced_and_silent(
     result, events = _drive(backend, command, step_id=step)
     assert result.session == _SESSION
     assert result.cost is None
-    assert not result.final
+    assert result.final is False
     assert backend.node.db.read('steps', where={'step_id': step})[0]['cost'] is None
     # the loop attributes the exit; the stream just closes on wall time
     assert [event.kind for event in events] == ['session', 'text', 'result']
@@ -1751,13 +1750,14 @@ def test_invocation_modes_build_the_pinned_argv_codex(node_with_db: Node) -> Non
     worktree = str(node.worktree)
     # fresh threads anchor the worktree with -C; codex mints the id itself
     fresh = backend.invocation('hi')
-    assert fresh.argv == ('codex', 'exec', '-C', worktree, '--json', '--', 'hi')
+    assert fresh.argv == ('codex', 'exec', '-C', worktree, '--json', '-')
+    assert fresh.stdin == 'hi'
     assert fresh.session is None
     # exec resume takes no -C -- the shell cwd carries the worktree
     resume = backend.invocation('hi', session='thr-7')
-    assert resume.argv == ('codex', 'exec', 'resume', 'thr-7', '--json', '--', 'hi')
+    assert resume.argv == ('codex', 'exec', 'resume', 'thr-7', '--json', '-')
     assert resume.session == 'thr-7'
-    # the model rides -m, and the prompt stays the final positional
+    # the model rides -m, and the stdin prompt '-' stays the final positional
     priced = backend.invocation('hi', model='gpt-5-codex')
     assert priced.argv == (
         'codex',
@@ -1767,12 +1767,12 @@ def test_invocation_modes_build_the_pinned_argv_codex(node_with_db: Node) -> Non
         '--json',
         '-m',
         'gpt-5-codex',
-        '--',
-        'hi',
+        '-',
     )
-    # a dash-leading message is protected by the sentinel, not parsed as a flag
+    # a dash-leading message rides stdin, never parsed as a flag
     dashed = backend.invocation('-1 on that idea')
-    assert dashed.argv[-2:] == ('--', '-1 on that idea')
+    assert dashed.argv[-1] == '-'
+    assert dashed.stdin == '-1 on that idea'
     # codex runs in the worktree over the FULL environment plus CODEX_HOME
     assert fresh.cwd == node.worktree
     assert fresh.env['CODEX_HOME'] == str(node.node_dir / '.codex')
@@ -2194,7 +2194,8 @@ def test_preflight_probes_model_acceptance(
     ((invocation, probe),) = probes
     assert 'exec' in invocation.argv
     assert invocation.argv[invocation.argv.index('-m') + 1] == 'gpt-5-codex'
-    assert invocation.argv[-1] == 'reply with: ok'
+    assert invocation.argv[-1] == '-'
+    assert invocation.stdin == 'reply with: ok'
     assert probe.returncode == 0, invocation.argv
     # a rejection relays codex's own message, leading with the short reason
     # the loop persists, then the neutral cause list

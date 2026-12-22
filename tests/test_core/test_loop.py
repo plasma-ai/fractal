@@ -62,11 +62,11 @@ from tests._helpers import (
     _past_timestamp,
     _stub_run_script,
 )
-from tests.test_impl.rollouts import spawning_thread
+from tests.rollouts import spawning_thread
+from tests.streams import claude_background_wait
 
 from ._agents import SampleAgent
 from .conftest import _record_step_cost, _spawn_parent_child
-from .streams import claude_background_wait
 
 __all__ = [
     'test_step_load_parses_strict_flat_scalar_frontmatter',
@@ -158,6 +158,7 @@ __all__ = [
     'test_a_malformed_offline_mode_aborts_the_boot',
     'test_preflight_logs_what_a_passed_probe_spent',
     'test_preflight_refuses_a_cap_over_an_unpriced_model',
+    'test_boot_and_step_launch_refuse_a_cost_cap_on_an_agent_that_records_no_cost',
     'test_park_if_latched_walks_ancestors_with_resume_exemption',
     'test_step_budget_math_binds_the_tightest_cap',
     'test_run_spent_counts_recorded_cost_only',
@@ -169,6 +170,9 @@ __all__ = [
     'test_step_budget_reserve_window_floors_at_remaining',
     'test_no_budget_margin_for_unseen_spend',
     'test_boundary_checks_read_live_caps',
+    'test_reserve_boundary_defers_the_end_once_for_a_winddown',
+    'test_reserve_boundary_rearms_the_deferral_below_the_window',
+    'test_reserve_winddown_iteration_starts_without_the_pacing_sleep',
     'test_unpriced_spend_under_caps_warns_once',
     'test_priced_first_step_never_reads_as_untracked',
     'test_failed_cost_reads_hold_the_last_good_reading',
@@ -560,8 +564,8 @@ class ScriptedClaude(ClaudeAgent):
 
     Each launch runs the next script in place of ``claude`` (``SID`` in it
     becomes the launch's session), in the production spawn shape: its own
-    process group, a text stdout pipe; its argv and the env it was handed
-    are kept. Each launch first opens the session's transcript, as claude
+    process group, a text stdout pipe; its argv, prompt, and env are kept.
+    Each launch first opens the session's transcript, as claude
     does, and appends its next batch of ``transcripts`` entries to it, or
     to a sub-agent's own transcript beside it for an entry naming one
     (``subagent``), stamped at the spawn unless an entry carries its own
@@ -580,6 +584,7 @@ class ScriptedClaude(ClaudeAgent):
         self.scripts = list(scripts)
         self.transcripts = list(transcripts or [])
         self.argvs: list[tuple[str, ...]] = []
+        self.prompts: list[str] = []
         self.envs: list[dict[str, Optional[str]]] = []
         self.spawned: list[subprocess.Popen] = []
         self.flushed: list[tuple[float, bool]] = []
@@ -593,8 +598,9 @@ class ScriptedClaude(ClaudeAgent):
         invocation: Any,
         **kwargs: Any,
     ) -> subprocess.Popen:
-        """Run the next script, recording the launch's argv and env."""
+        """Run the next script, recording the launch's argv, prompt, and env."""
         self.argvs.append(invocation.argv)
+        self.prompts.append(invocation.stdin)
         self.envs.append(dict(invocation.env or {}))
         batch = self.transcripts.pop(0) if self.transcripts else []
         if batch is not None:
@@ -875,13 +881,17 @@ def scripted_claude(
         return agent
 
     yield make
-    # each stand-in led its own group: sweep whatever a launch left behind
+    # each stand-in led its own group: sweep any launch the loop never
+    # reaped -- a reaped one's group id is no longer this test's to signal,
+    # and a leader not yet waited on still holds its id
     for agent in agents:
         for process in agent.spawned:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            if process.returncode is None:
+                # a group of zombies alone refuses the signal
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
             process.wait(timeout=5)
             process.stdout.close()
 
@@ -1382,7 +1392,7 @@ def test_midrun_limit_edits_reach_the_next_step_env(
     EditingLoop(loop_node, agent).run()
     first, argv = agent.argvs
     boot, env = agent.envs
-    prompt = argv[-1]
+    prompt = agent.prompts[-1]
     # the boot launch carried the boot limits, an unset cap as -1
     assert boot['MAX_CHILDREN'] == '4'
     assert boot['MAX_DEPTH'] == '-1'
@@ -2298,7 +2308,7 @@ def test_no_progress_steers_then_stalls_without_retry(
     first, steer = agent.argvs
     session = first[first.index('--session-id') + 1]
     assert steer[steer.index('--resume') + 1] == session
-    assert 'went too long without an action' in steer[-1]
+    assert 'went too long without an action' in agent.prompts[1]
     assert all(process.poll() is not None for process in agent.spawned)
     assert _step_rows(loop_node) == [
         'PLAN/stopped/steered: no action for 1s; unpriced',
@@ -2413,7 +2423,7 @@ def test_a_cap_on_a_sessionless_stream_steers_the_launchs_own_session(
     first, steer, _ = agent.argvs
     session = first[first.index('--session-id') + 1]
     assert steer[steer.index('--resume') + 1] == session
-    assert 'ran out of room while still thinking' in steer[-1]
+    assert 'ran out of room while still thinking' in agent.prompts[1]
 
 
 @pytest.mark.parametrize(
@@ -5188,6 +5198,58 @@ def test_preflight_refuses_a_cap_over_an_unpriced_model(
     assert probes == ['gpt-5-codex']
 
 
+@pytest.mark.parametrize(
+    argnames='step_override',
+    argvalues=[False, True],
+    ids=['node-agent', 'step-override'],
+)
+def test_boot_and_step_launch_refuse_a_cost_cap_on_an_agent_that_records_no_cost(
+    loop_node: Node,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    step_override: bool,
+) -> None:
+    """A cost cap refuses muse by name, at boot and at every step launch.
+
+    muse's stream carries no dollar figure and no pricing applies, so a cap
+    could never trip, whatever the model. The boot aborts on the node's own
+    muse agent or a step's ``agent: muse`` override before the run row
+    commits; the per-step check refuses a cap armed after the boot (a
+    mid-run retune) the same way, never with the priced-model remedy.
+    """
+    # a stand-in muse binary satisfies the step's install check
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    (bindir / 'muse').write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+    (bindir / 'muse').chmod(0o755)
+    monkeypatch.setenv('PATH', f'{bindir}{os.pathsep}{os.environ["PATH"]}')
+    monkeypatch.setattr(pricing, 'update', lambda max_age=None: 'fresh')
+    if step_override:
+        step = loop_node.node_dir / 'steps' / '01-PLAN.md'
+        step.write_text('---\nagent: muse\n---\n# PLAN\n', encoding='utf-8')
+        _configure(loop_node, agent='claude', max_cost=5.0, step_retries=0)
+    else:
+        _configure(loop_node, agent='muse', max_cost=5.0, step_retries=0)
+    # the boot names the step and the gap
+    loop = Loop(loop_node)
+    loop._read_run_parameters()
+    with pytest.raises(_Abort):
+        loop._preflight()
+    reason = 'muse in 01-PLAN.md records no dollar cost, so a cost cap can never trip'
+    assert loop_node.record.runs(limit=1)[0]['metadata'] == reason
+    err = capsys.readouterr().err
+    assert f'Error: {reason}; remove the cost caps' in err
+    assert 'priced model' not in err
+    # a cap the boot never saw is refused at the step launch, in the same words
+    loop = MockLoop(loop_node)
+    loop.run()
+    assert loop.launched == []
+    err = capsys.readouterr().err
+    assert f'Error: {reason}; remove the cost caps' in err
+    assert 'priced model' not in err
+
+
 # ------ boot latch
 
 
@@ -5538,6 +5600,135 @@ def test_boundary_checks_read_live_caps(loop_node: Node) -> None:
 
 
 @pytest.mark.parametrize(
+    argnames=('spent', 'state', 'defers'),
+    argvalues=[
+        # the iteration's last step crossed the line, so no step ran in
+        # reserve: the end defers to one wind-down iteration
+        pytest.param(9.5, None, True, id='last-step-crossing'),
+        # a step ran in reserve: the iteration was the wind-down
+        pytest.param(9.5, 'wound-down', False, id='wound-down'),
+        # spend at the ceiling leaves nothing to wind down with
+        pytest.param(10.0, None, False, id='ceiling'),
+        # no next iteration can start, so a deferral would trade the budget
+        # landing for a max-iters, timeout, or stop ending
+        pytest.param(9.5, 'final-iteration', False, id='final-iteration'),
+        pytest.param(9.5, 'deadline-spent', False, id='deadline-spent'),
+        pytest.param(9.5, 'stop-pending', False, id='stop-pending'),
+    ],
+)
+def test_reserve_boundary_defers_the_end_once_for_a_winddown(
+    loop_node: Node,
+    spent: float,
+    state: Optional[str],
+    defers: bool,
+) -> None:
+    """A reserve boundary no reserve step preceded defers the run's end once.
+
+    The run ends at the first boundary after an iteration that ran a step
+    in reserve mode. One whose last step crossed into the reserve ran
+    none, so the boundary leaves the run going for one wind-down
+    iteration -- never at the ceiling, never when no next iteration can
+    start, and never twice in one reserve entry: the boundary after the
+    wind-down ends the run whatever ran.
+    """
+    node = loop_node
+    _configure(node, max_iters=3, max_cost=10.0, reserve_budget=1.0)
+    loop = MockLoop(node)
+    loop._run_id = node.record.run_start()
+    loop._iter = 3 if state == 'final-iteration' else 1
+    loop._reserve_launched = state == 'wound-down'
+    if state == 'deadline-spent':
+        loop._run_end_epoch = int(time.time()) - 1
+    if state == 'stop-pending':
+        node.record.signal_set('stop', 'operator')
+    _record_step_cost(node, run_id=loop._run_id, cost=spent)
+    assert loop._check_reserve_boundary() is (not defers)
+    if defers:
+        # the deferral is spent: the next boundary ends the run though no
+        # step ran in reserve again
+        assert loop._check_reserve_boundary() is True
+
+
+def test_reserve_boundary_rearms_the_deferral_below_the_window(
+    loop_node: Node,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """Spend back below the reserve window re-arms the deferred end.
+
+    A cap raised during the wind-down iteration leaves spend below the
+    new window, so the run goes on; a later iteration whose last step
+    crosses the new line gets its own wind-down iteration, not an end
+    with no step run in reserve.
+    """
+    node = loop_node
+    notice = 'winding down for one iteration in reserve mode'
+    _configure(node, max_iters=5, max_cost=10.0, reserve_budget=1.0)
+    loop = MockLoop(node)
+    loop._run_id = node.record.run_start()
+    loop._iter = 1
+    _record_step_cost(node, run_id=loop._run_id, cost=9.5)
+    assert loop._check_reserve_boundary() is False
+    assert notice in capsys.readouterr().out
+    # the cap is raised during the wind-down: spend sits below the new
+    # $19.00 line, and the run goes on
+    _configure(node, max_cost=20.0)
+    loop._iter = 2
+    assert loop._check_reserve_boundary() is False
+    assert notice not in capsys.readouterr().out
+    # a later iteration's last step crosses the new line: the end defers again
+    loop._iter = 3
+    _record_step_cost(node, run_id=loop._run_id, cost=9.6, iter=3)
+    assert loop._check_reserve_boundary() is False
+    assert notice in capsys.readouterr().out
+
+
+def test_reserve_winddown_iteration_starts_without_the_pacing_sleep(
+    loop_node: Node,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A crossing in the iteration's last step buys one wind-down iteration at once.
+
+    No step of the crossing iteration ran in reserve, so the boundary
+    defers the run's end and the next iteration starts without the
+    pacing sleep -- a wait would let the run deadline or a stop end the
+    run on another reason first. Its every step runs in reserve, and the
+    boundary after it lands the run on the budget.
+    """
+    monkeypatch.setenv('_NODE', '')
+    node = loop_node
+    _configure(node, max_iters=3, max_cost=10.0, reserve_budget=1.0, sleep='1h')
+    slept: list[float] = []
+    monkeypatch.setattr(time, 'sleep', slept.append)
+    # the iteration's second step carries spend to the $9.00 reserve line
+    costs = iter([4.5, 4.5, 0.1, 0.1])
+
+    class _SpendingLoop(MockLoop):
+        """Mock loop whose every launch books the next scripted cost."""
+
+        def __init__(self: _SpendingLoop, node: Node, **kwargs: Any) -> None:
+            """Initialize ``_SpendingLoop``."""
+            super().__init__(node, **kwargs)
+            self.prompts: list[str] = []
+
+        def _launch(
+            self: _SpendingLoop, step: Step, prompt: str, **kwargs: Any
+        ) -> StepResult:
+            """Record the prompt, then price the step."""
+            self.prompts.append(prompt)
+            self.node.record.step_cost(step_id=self._step_id, cost=next(costs))
+            return super()._launch(step, prompt, **kwargs)
+
+    loop = _SpendingLoop(node)
+    assert loop.run() == 0
+    marker_flags = ['Reserve Mode' in prompt for prompt in loop.prompts]
+    assert marker_flags == [False, False, True, True]
+    assert slept == []
+    row = node.db.read('runs', where={'run_id': loop._run_id})[0]
+    assert (row['status'], row['exit_code']) == ('exited', 0)
+    assert row['metadata'].startswith('cost budget reserve reached (spent $9.2000')
+
+
+@pytest.mark.parametrize(
     argnames=('priced_costs', 'warning'),
     argvalues=[
         # every step NULL: the whole run's spend is untracked
@@ -5660,8 +5851,10 @@ def test_failed_cost_reads_hold_the_last_good_reading(
     # the leash holds the residual readings, not the full caps
     assert loop._step_budget() == pytest.approx(0.3)
     assert 'WARNING: cost read failed' in capsys.readouterr().out
-    # the reserve boundary still trips on the last good spend, and the
-    # attribution stays honest -- no unpriced-steps (untracked) blame
+    # the reserve boundary after a wind-down iteration still trips on the
+    # last good spend, and the attribution stays honest -- no
+    # unpriced-steps (untracked) blame
+    loop._reserve_launched = True
     assert loop._check_reserve_boundary() is True
     assert 'untracked' not in capsys.readouterr().out
 
@@ -8664,18 +8857,23 @@ def test_drain_lineage_recognizes_the_seat_commands(
         assert leader.returncode == 0, stderr
         assert stdout.strip() == 'True', stderr
     finally:
-        # kill the check's group, then the leader's -- the check leads a
-        # group of its own, which the leader's group kill never reaches
-        groups = []
-        if check_pid.exists():
-            groups.append(int(check_pid.read_text(encoding='utf-8')))
-        groups.append(leader.pid)
-        for group in groups:
-            try:
-                os.killpg(group, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        # a finished relay left nothing running -- the check holds the
+        # leader's stderr pipe until it exits -- and a group id whose
+        # processes are gone is no longer this test's to signal. An
+        # unfinished one kills the check's group, then the leader's: the
+        # check leads a group of its own, which the leader's group kill
+        # never reaches, and a leader not yet waited on still holds its id
         if leader.returncode is None:
+            groups = []
+            if check_pid.exists():
+                groups.append(int(check_pid.read_text(encoding='utf-8')))
+            groups.append(leader.pid)
+            for group in groups:
+                # a group of zombies alone refuses the signal
+                try:
+                    os.killpg(group, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
             leader.communicate()
 
 

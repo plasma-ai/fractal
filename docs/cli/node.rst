@@ -83,7 +83,7 @@ With a template, supply required inputs before init. Reusable prose and Jinja
 expressions live in ``NODE.md``, steps, or source-only fragments such as
 ``_partials/foundations.md``. Jinja includes read the same committed template
 bundle; a name with a leading ``/``, such as
-``{% include '/campaign/stations/DOCTRINE.md' %}``, names a shared file by its
+``{% include '/shared/PREAMBLE.md' %}``, names a shared file by its
 repo-relative path instead, read at the same commit. Shared names must be
 literal, and a shared file may include another. A symlink, a folder, a
 submodule, a credential-named file, a ``..`` step, a ``.git``, ``.fractal``, or

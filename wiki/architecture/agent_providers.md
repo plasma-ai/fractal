@@ -3,9 +3,9 @@ name: architecture/agent_providers
 desc: |
   The core/impl agent-provider seam: what the agent base class owns, the
   provider name registry, and how the backend modules for claude, codex,
-  grok, opencode, and omp slot in.
+  agy, grok, muse, opencode, and omp slot in.
 created: 2026-07-21T04:47:26Z
-updated: 2026-07-21T04:47:26Z
+updated: 2026-12-20T01:36:34Z
 ---
 
 # architecture/agent_providers
@@ -29,16 +29,20 @@ owns:
 
 - **Invocation building.** A composed invocation is pure serializable data: the
   base command's argv words, the working directory (the node's worktree), an
-  environment overlay, an optional caller-minted session id, and the mode the
-  launch reaches that session in (fresh, resume, or fork), which tells a
-  consumer whether it continues the session's spend. Backends contribute only
-  their reserved provider keys to the environment; the public verb composes the
-  full subprocess environment, and a reserved key valued as unset scrubs routing
-  variables inherited from an ancestor's provider route. The verb always unsets
-  a few ambient variables too: the effort and model-forcing knobs, so a pin
-  reaches the agent only through its flag, and `VIRTUAL_ENV`, which names the
-  launching project's venv rather than the node worktree's. Agent commands split
-  on whitespace only — shell quoting is refused at accept time.
+  environment overlay, an optional caller-minted session id, the mode the launch
+  reaches that session in (fresh, resume, or fork), which tells a consumer
+  whether it continues the session's spend, and the text the launch feeds the
+  process on standard input. Claude, codex, and agy put their prompt in that
+  text (agy's as a stream-json user frame), since a process's argv is readable
+  by anything that lists the host's processes; grok, muse, opencode, and omp
+  pass it in argv. Backends contribute only their reserved provider keys to the
+  environment; the public verb composes the full subprocess environment, and a
+  reserved key valued as unset scrubs routing variables inherited from an
+  ancestor's provider route. The verb always unsets a few ambient variables too:
+  the effort and model-forcing knobs, so a pin reaches the agent only through
+  its flag, and `VIRTUAL_ENV`, which names the launching project's venv rather
+  than the node worktree's. Agent commands split on whitespace only — shell
+  quoting is refused at accept time.
 
 - **Spawning and stream parsing.** Agents are subprocesses driven line-by-line.
   Each backend ships a parser that turns its own wire format into normalized
@@ -92,7 +96,16 @@ subclass:
   driven through reserved environment routing keys.
 - **codex** — the Codex CLI; mints its own session ids and cannot fork a
   session.
+- **agy** — the Antigravity CLI; mints its own conversation ids, cannot fork a
+  session, records no dollar cost (so every cost cap over it is refused), and
+  follows the user's permission and sandbox settings. The parser checks the
+  requested conversation before any session event can change the next retry or
+  chat. A missing or different conversation or a missing result fails the turn.
+  A failed tool call emits a tool result with its diagnostic. The agent can
+  recover from the failure, so only the turn's result settles its status.
 - **grok** — the Grok Build CLI.
+- **muse** — the Muse Code CLI; records no dollar cost, so every cost cap over
+  it is refused, and cannot fork a session.
 - **opencode** — the opencode CLI; reports per-step cost and emits a result
   frame per step rather than one per turn.
 - **omp** — the Oh My Pi CLI.

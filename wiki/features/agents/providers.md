@@ -7,7 +7,7 @@ desc: |
   node's claude session reads, and when codex's in-turn error frames recover
   after a clean exit.
 created: 2026-07-21T05:04:16Z
-updated: 2026-10-24T04:34:08Z
+updated: 2026-12-09T00:56:02Z
 ---
 
 # features/agents/providers
@@ -18,11 +18,12 @@ updated: 2026-10-24T04:34:08Z
 
 ## Supported backends
 
-Five provider backends ship in `fractal/impl/`, one module per provider, each
+Seven provider backends ship in `fractal/impl/`, one module per provider, each
 registered in `fractal/core/agent.py` under its base command word: `claude`,
-`codex`, `grok`, `opencode`, and `omp`. The base command is the backend's
-identity everywhere: the executable word, the DB agent column, the session-map
-key, and the stem of the node's per-agent config directory (e.g. `.claude`).
+`codex`, `agy`, `grok`, `muse`, `opencode`, and `omp`. The base command is the
+backend's identity everywhere: the executable word, the DB agent column, the
+session-map key, and the stem of the node's per-agent config directory (e.g.
+`.claude`).
 
 An agent owns its own conversation loop inside a provider subprocess. The
 base-class contract is capabilities — invocation building, spawning, stream
@@ -34,11 +35,12 @@ cumulative thread totals settled against prior sibling steps; whether the
 backend needs LiteLLM token pricing (fatal at run start if the fetch fails), or,
 reporting its own cost, wants the table for what that figure misses
 (`wants_pricing`: claude and grok, whose run start refreshes a day-old table and
-only warns when the fetch fails); whether it accepts a hard per-step budget
-flag; whether its stream marks when the agent takes and hands off control
-(`reports_progress`: claude), which arms the no-progress watchdog; and whether
-it emits one result frame per step (opencode) rather than one terminal result
-per turn.
+only warns when the fetch fails), or records no spend at all (`records_cost`
+false: agy and muse, whose streams carry no dollar figure, so every cost cap
+over them is refused); whether it accepts a hard per-step budget flag; whether
+its stream marks when the agent takes and hands off control (`reports_progress`:
+claude), which arms the no-progress watchdog; and whether it emits one result
+frame per step (opencode) rather than one terminal result per turn.
 
 ## The registry
 
@@ -67,7 +69,8 @@ that tree. See [[features/agents/extending]] for the full extension seam.
 A backend may list *provider routes* — alternate API endpoints beside the
 vendor-native one. An empty route list means the backend has no route axis;
 `None` always means the vendor-native endpoint. `claude` and `codex` each
-support one route, `openrouter`; `grok`, `opencode`, and `omp` are route-less.
+support one route, `openrouter`; `agy`, `grok`, `muse`, `opencode`, and `omp`
+are route-less.
 
 The bound route is validated at the spawn verbs: asking for a route the backend
 does not list raises an error naming the supported routes. Both openrouter
@@ -105,9 +108,9 @@ as JSON, composed with a `claudeMdExcludes` list: the node file's own excludes,
 the user's files under the config home claude reads (`CLAUDE_CONFIG_DIR`, else
 `~/.claude`), then every such path in each directory from the worktree's parent
 up to `/`. The worktree's own files still load, since none of its paths sits
-above it. The node's file on disk is never rewritten (it is the station's or the
-operator's), and a node with no file of its own passes the excludes alone. So
-does a node whose file is not a JSON object, with a warning logged: claude
+above it. The node's file on disk is never rewritten (it is the template's or
+the operator's), and a node with no file of its own passes the excludes alone.
+So does a node whose file is not a JSON object, with a warning logged: claude
 itself runs without a settings file it cannot load, so the composition keeps
 that outcome rather than refusing the launch. Claude Code cannot exclude an
 organization's managed `CLAUDE.md`.
