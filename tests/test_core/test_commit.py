@@ -1340,16 +1340,21 @@ def test_commit_untracks_a_pretracked_wiki_cache(tmp_path: pathlib.Path) -> None
         capture_output=True,
         check=True,
     )
+    cache = 'wiki/.wiki/cache'
     _git(project_dir, 'add', '-A')
-    _git(project_dir, 'add', '-f', '--', 'wiki/.wiki/cache')
+    _git(project_dir, 'add', '-f', '--', cache)
     _git(project_dir, 'commit', '-m', 'legacy baseline tracks the cache')
+    tracked = _git(project_dir, 'ls-files', cache).stdout.splitlines()
+    generated = [path for path in tracked if not path.endswith('/.gitignore')]
+    assert generated
     # a work commit drops the cache from tracking and keeps the disk copy
     (project_dir / 'work.txt').write_text('work\n', encoding='utf-8')
     node.commit('do the work')
 
-    tracked = _git(project_dir, 'ls-files', 'wiki').stdout
-    assert '.wiki/cache' not in tracked
-    assert (wiki_dir / '.wiki' / 'cache' / 'word_counts.json').is_file()
+    assert _git(project_dir, 'ls-files', cache).stdout == ''
+    for path in generated:
+        assert (project_dir / path).is_file()
+        _git(project_dir, 'check-ignore', '--quiet', '--', path)
     # untracked again, the refresh's rewrites stay invisible: the tree reads
     # back clean and the loop's net never fires over the churn
     node.commit(check=True)
